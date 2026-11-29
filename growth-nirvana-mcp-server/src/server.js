@@ -58,7 +58,22 @@ const reportWriteAnnotations = {
   idempotentHint: false,
   openWorldHint: true,
 };
-const platformEnum = z.enum(["google_ads", "meta", "tiktok", "microsoft_ads", "google_analytics_4", "linkedin_ads", "hubspot", "chatgpt_ads"]);
+const platformEnum = z.enum([
+  "google_ads",
+  "meta",
+  "tiktok",
+  "microsoft_ads",
+  "google_analytics_4",
+  "linkedin_ads",
+  "hubspot",
+  "chatgpt_ads",
+  "snapchat_ads",
+  "linkedin_pages",
+  "google_business_profile",
+  "google_sheets",
+]);
+const PLATFORMS_NOTE =
+  "Platforms: google_ads, meta, tiktok, microsoft_ads, google_analytics_4, linkedin_ads, hubspot, chatgpt_ads; Aria connections (aria_{id}) also snapchat_ads, linkedin_pages, google_business_profile and google_sheets. On an Aria connection the Aria runner signs each request with the connection's own sign-in and allows only accounts the connection syncs. microsoft_ads paths start with the service (/CampaignManagement/v13/..., /Reporting/v13/GenerateReport/Submit, /CustomerManagement/v13/...); pass the ad account as accountId (sent as CustomerAccountId with its CustomerId). chatgpt_ads on Aria: accountId picks the ad account's key (optional with one account).";
 const LINKEDIN_PLATFORM_NOTE =
   "linkedin_ads paths are Rest.li paths under /rest/ (for example GET /rest/adAccounts/{id}/adCampaigns?q=search, or GET /rest/adAnalytics?q=analytics&pivot=CAMPAIGN&timeGranularity=DAILY&dateRange=...&accounts=List(urn%3Ali%3AsponsorAccount%3A{id})&fields=impressions,clicks,costInLocalCurrency). Media downloads from media.licdn.com need no auth; downloads are capped at 10MB. " +
   "hubspot (Hotglue hubspot-beta or Aria hubspot) is read-only on api.hubapi.com: GET /crm/v3/objects, properties, pipelines, owners, schemas, /account-info/v3/details; POST only /crm/v3/objects/{object}/search (returns total) and batch/read. " +
@@ -72,6 +87,10 @@ const platformRequestFields = {
   dataset_id: z.union([z.string(), z.number()]).optional(),
   query: jsonObject.optional(),
   body: jsonObject.optional(),
+  accountId: z
+    .union([z.string().min(1), z.number().int()])
+    .optional()
+    .describe("The ad account when the platform takes it in a header: microsoft_ads (CustomerAccountId) or chatgpt_ads on Aria."),
   maxBytes: z.number().int().positive().optional(),
 };
 
@@ -130,7 +149,7 @@ export function normalizeAccountId(value) {
   return String(value);
 }
 
-export const SERVER_VERSION = "1.6.2";
+export const SERVER_VERSION = "1.7.0";
 const SERVER_INSTRUCTIONS = [
   "A Growth Nirvana user can belong to several client accounts, and one sign-in covers all of them.",
   "Before account tools, call list_my_accounts unless the user already named the account. If it returns more than one account and the user hasn't said which, ask them; never guess.",
@@ -920,7 +939,7 @@ export function createServer(config) {
     {
       title: "Platform API Request",
       description:
-        `POST platform_request (202 Accepted). Queues a policy-enforced live ad or analytics platform HTTP call (Google Ads, Meta, TikTok, Microsoft Ads, GA4, LinkedIn Ads). Useful for checking report numbers (and warehouse numbers) against the platform API. ${LINKEDIN_PLATFORM_NOTE} connectorId is hotglue_{id} or aria_{id} (an Aria connection; its sign-in lives on the Aria runner), or pass datasetId. Poll get_platform_request with platform_request_id. Scope: read:connectors.`,
+        `POST platform_request (202 Accepted). Queues a policy-enforced live ad or analytics platform HTTP call (Google Ads, Meta, TikTok, Microsoft Ads, GA4, LinkedIn Ads, HubSpot, ChatGPT Ads, Snapchat Ads, LinkedIn Pages, Business Profile, Google Sheets). Useful for checking report numbers (and warehouse numbers) against the platform API. ${PLATFORMS_NOTE} ${LINKEDIN_PLATFORM_NOTE} connectorId is hotglue_{id} or aria_{id} (an Aria connection; its sign-in lives on the Aria runner), or pass datasetId. Poll get_platform_request with platform_request_id. Scope: read:connectors.`,
       inputSchema: accountOptional.extend(platformRequestFields),
       annotations: {
         readOnlyHint: false,
@@ -974,7 +993,7 @@ export function createServer(config) {
     {
       title: "Run Platform API Request",
       description:
-        `POST platform_request then poll until completed or failed (or max_wait_ms). Prefer this over manual poll loops. Platforms: Google Ads, Meta, TikTok, Microsoft Ads, GA4, LinkedIn Ads; useful for checking report numbers against the platform API. ${LINKEDIN_PLATFORM_NOTE} Scope: read:connectors.`,
+        `POST platform_request then poll until completed or failed (or max_wait_ms). Prefer this over manual poll loops. Platforms: Google Ads, Meta, TikTok, Microsoft Ads, GA4, LinkedIn Ads, HubSpot, ChatGPT Ads, Snapchat Ads, LinkedIn Pages, Business Profile, Google Sheets; useful for checking report numbers against the platform API. ${PLATFORMS_NOTE} ${LINKEDIN_PLATFORM_NOTE} Scope: read:connectors.`,
       inputSchema: accountOptional.extend({
         ...platformRequestFields,
         max_wait_ms: z.number().int().positive().optional(),

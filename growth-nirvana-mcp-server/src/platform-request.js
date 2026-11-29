@@ -14,6 +14,7 @@ export function platformRequestBody(args) {
       datasetId: args.datasetId,
       query: args.query,
       body: args.body,
+      accountId: args.accountId === undefined ? undefined : String(args.accountId),
       maxBytes: args.maxBytes,
     },
   };

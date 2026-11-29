@@ -360,6 +360,33 @@ test("platform_request maps POST body and nested dataset path", async () => {
   });
 });
 
+test("platform_request takes every Aria provider and sends accountId", async () => {
+  const server = buildServer();
+  const tool = server._registeredTools.platform_request;
+  for (const platform of ["snapchat_ads", "linkedin_pages", "google_business_profile", "google_sheets", "hubspot", "chatgpt_ads"]) {
+    assert.ok(tool.inputSchema.safeParse({ account_id: "42", platform, method: "GET", path: "/x" }).success, platform);
+  }
+  let requestBody;
+  globalThis.fetch = async (_url, init) => {
+    requestBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ data: { platform_request_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" } }), {
+      status: 202,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  await tool.handler({
+    account_id: "302",
+    platform: "microsoft_ads",
+    method: "POST",
+    path: "/CampaignManagement/v13/Campaigns/QueryByAccountId",
+    connectorId: "aria_72",
+    body: { AccountId: 180001, CampaignType: "Search" },
+    accountId: 180001,
+  });
+  assert.equal(requestBody.platformRequest.accountId, "180001");
+  assert.equal(requestBody.platformRequest.connectorId, "aria_72");
+});
+
 test("platform_request and run_platform_request accept google_analytics_4", () => {
   const server = buildServer();
   const args = {
