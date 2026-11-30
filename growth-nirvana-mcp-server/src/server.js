@@ -160,7 +160,7 @@ export function normalizeAccountId(value) {
   return String(value);
 }
 
-export const SERVER_VERSION = "1.7.0";
+export const SERVER_VERSION = "1.9.0";
 const SERVER_INSTRUCTIONS = [
   "A Growth Nirvana user can belong to several client accounts, and one sign-in covers all of them.",
   "Before account tools, call list_my_accounts unless the user already named the account. If it returns more than one account and the user hasn't said which, ask them; never guess.",
@@ -1800,6 +1800,47 @@ export function createServer(config) {
           hotglueDataset: args.hotglue_dataset,
           streamToken: args.stream_token,
           idempotencyKey: args.idempotency_key,
+        },
+        accountId,
+      );
+    },
+  );
+
+  registerTool(
+    server,
+    config,
+    "create_dataset",
+    {
+      title: "Create Dataset",
+      description:
+        "POST /accounts/:account_id/datasets. Create a plain client dataset (no package) on one of the account's Fivetran connectors: " +
+        "the BigQuery dataset, the account's reader group and the GN dataset. The name is the connector's client prefix plus name_suffix, " +
+        "or dataset_name as given. Asking again with the same name returns that dataset (created false). Returns the dataset id, alias " +
+        "and full BigQuery id (bigqueryDatasetId). Add models afterwards. Scope: write:datasets.",
+      inputSchema: accountOptional.extend({
+        connector_id: z.string().min(1),
+        display_name: z.string().min(1),
+        name_suffix: z.string().optional(),
+        dataset_name: z.string().optional(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async (args, request) => {
+      const accountId = normalizeAccountId(args.account_id);
+      return request(
+        "POST",
+        `/accounts/${accountId}/datasets`,
+        {},
+        {
+          connectorId: args.connector_id,
+          displayName: args.display_name,
+          nameSuffix: args.name_suffix,
+          datasetName: args.dataset_name,
         },
         accountId,
       );
