@@ -363,8 +363,11 @@ test("platform_request maps POST body and nested dataset path", async () => {
 test("platform_request takes every Aria provider and sends accountId", async () => {
   const server = buildServer();
   const tool = server._registeredTools.platform_request;
-  for (const platform of ["snapchat_ads", "linkedin_pages", "google_business_profile", "google_sheets", "hubspot", "chatgpt_ads"]) {
+  for (const platform of ["snapchat_ads", "linkedin_pages", "google_business_profile", "google_sheets", "hubspot", "chatgpt_ads", "google_search_console", "simplifi", "eltoro", "callrail", "whatconverts"]) {
     assert.ok(tool.inputSchema.safeParse({ account_id: "42", platform, method: "GET", path: "/x" }).success, platform);
+  }
+  for (const platform of ["", "Google Ads", "../x", "x"]) {
+    assert.ok(!tool.inputSchema.safeParse({ account_id: "42", platform, method: "GET", path: "/x" }).success, platform);
   }
   let requestBody;
   globalThis.fetch = async (_url, init) => {
@@ -410,7 +413,7 @@ test("platform_request and run_platform_request accept google_analytics_4", () =
     assert.deepEqual(parsed.data.body.dimensionFilter, args.body.dimensionFilter);
   }
 
-  const rejected = server._registeredTools.platform_request.inputSchema.safeParse({ ...args, platform: "ga4" });
+  const rejected = server._registeredTools.platform_request.inputSchema.safeParse({ ...args, platform: "Google Analytics 4" });
   assert.equal(rejected.success, false);
 });
 
@@ -1300,4 +1303,36 @@ test("platform_request and run_platform_request accept hubspot and chatgpt_ads",
       assert.ok(parsed.success, `${name} rejected ${request.platform}`);
     }
   }
+});
+
+test("run_platform_request sends a CallRail request on an Aria connection", async () => {
+  const server = buildServer();
+  const tool = server._registeredTools.run_platform_request;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push({ url: String(url), body: init.body ? JSON.parse(init.body) : null });
+    if (seen.length === 1) {
+      return new Response(JSON.stringify({ data: { platform_request_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" } }), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ data: { status: "completed", response_status: 200, body: { total_records: 3 } } }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  await tool.handler({
+    account_id: "239",
+    platform: "callrail",
+    method: "GET",
+    path: "/v3/a/123/calls.json",
+    connectorId: "aria_83",
+    query: { start_date: "2026-11-01", end_date: "2026-11-01", per_page: "1" },
+    poll_interval_ms: 1,
+    max_wait_ms: 1000,
+  });
+  assert.match(seen[0].url, /\/accounts\/239\/platform_request$/);
+  assert.equal(seen[0].body.platformRequest.platform, "callrail");
+  assert.equal(seen[0].body.platformRequest.connectorId, "aria_83");
 });
