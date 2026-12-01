@@ -1120,6 +1120,19 @@ test("aria_connector_command set_run_after keeps a null connection_id (turns run
   assert.deepEqual(seen.payload, { dataset_id: "5", connection_id: null });
 });
 
+test("aria_connector_command set_run_after sends run_after_dataset_id (run after another dataset)", async () => {
+  const server = buildServer();
+  let seen;
+  globalThis.fetch = async (_url, init) => {
+    seen = JSON.parse(init.body);
+    return jsonResponse(200, { data: { id: 5 }, errors: [] });
+  };
+
+  await server._registeredTools.aria_connector_command.handler({ account_id: "42", command: "set_run_after", dataset_id: 5, run_after_dataset_id: 9 });
+
+  assert.deepEqual(seen.payload, { dataset_id: "5", run_after_dataset_id: "9" });
+});
+
 test("aria_connector_command describes the scopes and that secrets go through request_credentials", () => {
   const server = buildServer();
   const { description } = server._registeredTools.aria_connector_command;
@@ -1136,6 +1149,8 @@ test("aria_connector_command tells Claude client users can connect their own acc
   assert.match(description, /aria_not_enabled means Growth Nirvana has to turn them on/);
   assert.match(description, /reconnect Growth Nirvana and tick/);
   assert.match(description, /check_hotglue_sign_in \/ copy_hotglue_sign_in: GN support only/);
+  assert.match(description, /delete_connection \(connection_id\): Growth Nirvana only/);
+  assert.match(description, /managers, admins and owners\), except delete_connection/);
   assert.doesNotMatch(description, /Writes need a GN support user/);
 });
 

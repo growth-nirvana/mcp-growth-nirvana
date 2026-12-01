@@ -204,14 +204,14 @@ const ARIA_COMMAND_DESCRIPTION = [
   "create_connection (source_name, name, start_date, config in runner shape; returns connector_id aria_{id} and next_step) ->",
   "the sign-in: start_authorization for oauth (connection_id; returns authorization_url, a link whoever the user sends it to opens to sign in without a GN login, 7 days, shown once), request_credentials for credential (connection_id; returns credentials_url, a one-time page where the person types the login, and expires_at), get_inbox_address for inbox (connection_id; the address to send or forward the report emails to), Google Sheets: share each sheet with share_with_email ->",
   "configure_connection (connection_id, config keys to set or null to remove, streams, all_streams, start_date, name; keeps everything else) ->",
-  "set_schedule (connection_id, cron, timezone, enabled; blank cron removes it) and set_run_after (dataset_id, connection_id or null to turn off, cron_expression, enabled: the dataset runs after each sync that loaded rows).",
+  "set_schedule (connection_id, cron, timezone, enabled; blank cron removes it) and set_run_after (dataset_id, connection_id or null to turn off, or run_after_dataset_id: run its own models after each successful run of that dataset instead; one or the other; cron_expression, enabled: the dataset runs after each sync that loaded rows).",
   "get_connection (connection_id) shows config without secrets, signed_in, auth_status, streams, schedule, last runs and the datasets that run after it; get_schedule reads the schedule.",
   "Never put a password, token, API key or access key in config: it is refused (secret_in_config); use request_credentials so the person types it on the runner's page. Links are shown once: pass them on, don't store them.",
   "New connector vs sign in again: to connect a source the account doesn't have yet, create_connection then start_authorization. When an existing connection's sign-in expired or was revoked (get_connection: signed_in false, auth_status, state reconnect), or the user wants a different login, don't create a new one: start_authorization on that connection_id (sign_in_again true). It keeps the connection's settings, streams, accounts, schedule and BigQuery data and replaces only the login.",
-  "delete_connection (connection_id) deletes the connection on the Aria runner and removes it from GN; its BigQuery dataset and data are kept (dataset_kept); refused while a sync is going. Only with the user's explicit yes.",
+  "delete_connection (connection_id): Growth Nirvana only (GN support); a client user who wants a connection deleted asks Growth Nirvana. It deletes the connection on the Aria runner and removes it from GN; its BigQuery dataset and data are kept (dataset_kept); refused while a sync is going. Only with the user's explicit yes.",
   "check_hotglue_sign_in / copy_hotglue_sign_in: GN support only (write:aria_hotglue_sign_in_copy); don't offer them to client users. They reuse one of the account's Hotglue sign-ins for an Aria connection (hotglue_connection_id, source_name, name, start_date, account_ids; connection_id copies into a connection still waiting for its sign-in).",
   "Runs and cancel are run_connector_job / kill_connector_job with connector_id aria_{id}.",
-  "Who: client users run these for their own account, the one they're a member of, with the same rights GN's connection pages give them (in accounts that connect only through Aria: admins and owners); GN support runs them in any account. A refused write is not_allowed with who can: pass that on, don't retry. Every command but get_schedule needs the account's Aria connections turned on; aria_not_enabled means Growth Nirvana has to turn them on: tell the user to ask Growth Nirvana.",
+  "Who: client users run these for their own account, the one they're a member of, with the same rights GN's connection pages give them (in accounts that connect only through Aria: managers, admins and owners), except delete_connection; GN support runs them in any account. A refused write is not_allowed with who can: pass that on, don't retry. Every command but get_schedule needs the account's Aria connections turned on; aria_not_enabled means Growth Nirvana has to turn them on: tell the user to ask Growth Nirvana.",
   "Scopes: read:aria_connections for list_connector_types, get_connection, get_schedule; write:aria_connections for the rest. insufficient_scope means this sign-in didn't tick it: tell the user to reconnect Growth Nirvana and tick 'Add and set up data connections, and make their sign-in links' on the consent screen.",
 ].join(" ");
 
@@ -252,6 +252,7 @@ export function ariaCommandPayload(args) {
     timezone: args.timezone,
     enabled: args.enabled,
     dataset_id: id(args.dataset_id),
+    run_after_dataset_id: id(args.run_after_dataset_id),
     cron_expression: args.cron_expression,
     hotglue_connection_id: id(args.hotglue_connection_id),
     account_ids: args.account_ids,
@@ -1028,6 +1029,10 @@ export function createServer(config) {
         timezone: z.string().optional().describe("set_schedule: IANA time zone (default UTC)."),
         enabled: z.boolean().optional().describe("set_schedule: the schedule is on. set_run_after: the dataset is enabled."),
         dataset_id: z.union([z.string().min(1), z.number().int()]).optional().describe("set_run_after: the dataset to run after the connection syncs."),
+        run_after_dataset_id: z
+          .union([z.string().min(1), z.number().int()])
+          .optional()
+          .describe("set_run_after: run the dataset's own models after each successful run of this other dataset instead of a connection (omit connection_id)."),
         cron_expression: z.string().optional().describe("set_run_after: the dataset's own schedule too; empty removes it."),
         hotglue_connection_id: z.union([z.string().min(1), z.number().int()]).optional().describe("check_hotglue_sign_in / copy_hotglue_sign_in: hotglue_{id} or {id}."),
         account_ids: z.union([z.literal("all"), z.array(z.string())]).optional().describe("copy_hotglue_sign_in: \"all\" (default) or ad account ids."),

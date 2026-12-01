@@ -26,9 +26,9 @@ description: Connect a source to BigQuery (Aria), read and change connectors, ad
 2. `create_connection` (`source_name`, `name`, `start_date`, `config` in runner shape) -> `connector_id` `aria_{id}` and `next_step`.
 3. The sign-in: `start_authorization` (oauth; an `authorization_url` the user opens or sends to whoever holds the login; no GN login needed, valid 7 days, shown once), `request_credentials` (credential; a one-time `credentials_url`), `get_inbox_address` (inbox; the address to send report emails to); Google Sheets: share each sheet with `share_with_email`.
 4. `configure_connection` (config keys to set, or `null` to remove; `streams`, `all_streams`, `start_date`, `name`; keeps the rest).
-5. `set_schedule` (`cron`, `timezone`, `enabled`) and `set_run_after` (`dataset_id`, `connection_id` or `null`): the dataset runs after each sync that loaded rows.
+5. `set_schedule` (`cron`, `timezone`, `enabled`) and `set_run_after` (`dataset_id`, `connection_id` or `null`): the dataset runs after each sync that loaded rows. Or `run_after_dataset_id` instead of `connection_id`: its own models run after each successful run of that dataset.
 
-`get_connection` shows config without secrets, `signed_in`, `auth_status`, streams, schedule, last runs and datasets that run after it. `delete_connection` deletes it on the runner and in GN, keeping its BigQuery data; refused while a sync runs.
+`get_connection` shows config without secrets, `signed_in`, `auth_status`, streams, schedule, last runs and datasets that run after it. `delete_connection` is Growth Nirvana only: a client who wants a connection deleted asks Growth Nirvana. It deletes it on the runner and in GN, keeping its BigQuery data; refused while a sync runs.
 
 ### New connector or sign in again?
 
@@ -37,7 +37,7 @@ description: Connect a source to BigQuery (Aria), read and change connectors, ad
 
 ### Who can
 
-- Client users do this for their own account (one they're a member of), with the same rights GN's connection pages give them: in accounts that connect only through Aria, admins and owners. GN support can in any account.
+- Client users do this for their own account (one they're a member of), with the same rights GN's connection pages give them: in accounts that connect only through Aria, managers, admins and owners. Deleting a connection is Growth Nirvana only. GN support can do everything in any account.
 - `not_allowed`: their role can't; the message says who can. Pass it on; don't retry.
 - `aria_not_enabled`: Aria connections aren't turned on for the account; the user asks Growth Nirvana.
 - `insufficient_scope`: the sign-in didn't tick `write:aria_connections`; reconnect Growth Nirvana and tick "Add and set up data connections, and make their sign-in links".
