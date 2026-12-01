@@ -76,6 +76,7 @@ test("protected resource metadata is served from both well-known paths", async (
     assert.ok(body.scopes_supported.includes("write:brand_kits"));
     assert.ok(body.scopes_supported.includes("read:aria_connections"));
     assert.ok(body.scopes_supported.includes("write:aria_connections"));
+    assert.ok(body.scopes_supported.includes("write:datasets"));
   }
 });
 
@@ -129,5 +130,5 @@ test("initialize tells the client to ask which account when there are several", 
   assert.match(body.result.instructions, /list_my_accounts/);
   assert.match(body.result.instructions, /ask them; never guess/);
   assert.match(body.result.instructions, /docs\.growthnirvana\.com/);
-  assert.equal(body.result.serverInfo.version, "1.7.0");
+  assert.equal(body.result.serverInfo.version, "1.9.0");
 });

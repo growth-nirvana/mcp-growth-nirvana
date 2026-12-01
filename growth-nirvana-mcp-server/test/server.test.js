@@ -46,6 +46,7 @@ test("registers new account/model/config tools", () => {
   assert.ok(tools.includes("create_query_execution"));
   assert.ok(tools.includes("create_dry_run"));
   assert.ok(tools.includes("install_all_paid_pro"));
+  assert.ok(tools.includes("create_dataset"));
   assert.ok(tools.includes("create_dataset_bundle_export"));
   assert.ok(tools.includes("get_dataset_bundle_export"));
   assert.ok(tools.includes("list_report_templates"));
@@ -620,6 +621,34 @@ test("install_all_paid_pro maps package install request", async () => {
   assert.equal(requestBody.datasetDisplayName, "Shopify Orders");
   assert.equal(requestBody.packageVersionId, 5);
   assert.equal(requestBody.idempotencyKey, "abc");
+});
+
+test("create_dataset posts a plain client dataset request", async () => {
+  const server = buildServer();
+  const tool = server._registeredTools.create_dataset;
+  let requestBody = null;
+  let urlSeen = "";
+  let methodSeen = "";
+
+  globalThis.fetch = async (url, options) => {
+    urlSeen = url;
+    methodSeen = options.method;
+    requestBody = JSON.parse(options.body);
+    return jsonResponse(201, { data: { id: 7, created: true }, errors: [] });
+  };
+
+  await tool.handler({
+    account_id: "661",
+    connector_id: "4997",
+    display_name: "UIDE Reporting (copy)",
+    name_suffix: "uide_reporting_copy",
+  });
+
+  assert.equal(methodSeen, "POST");
+  assert.match(urlSeen, /\/accounts\/661\/datasets$/);
+  assert.equal(requestBody.connectorId, "4997");
+  assert.equal(requestBody.displayName, "UIDE Reporting (copy)");
+  assert.equal(requestBody.nameSuffix, "uide_reporting_copy");
 });
 
 test("dataset bundle export tools map create/get endpoints", async () => {

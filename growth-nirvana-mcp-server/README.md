@@ -152,6 +152,7 @@ Async run tools:
 - `create_dry_run(account_id, query, context, dataset_id?, package_version_id?, queryable_id?, queryable_type?, run_with_dependencies?, run_with_liquid?)`
 - `get_dry_run(account_id, dry_run_id)`
 - `install_all_paid_pro(account_id, connector_id, dataset_display_name, package_version_id?, dataset_name?, name_suffix?, hotglue_dataset?, stream_token?, idempotency_key?)`
+- `create_dataset(account_id, connector_id, display_name, name_suffix?, dataset_name?)` (plain client dataset, no package; same name returns the existing one; scope write:datasets)
 - `get_package_install(account_id, package_install_id)`
 - `create_dataset_bundle_export(account_id, dataset_id, idempotency_key?)`
 - `get_dataset_bundle_export(account_id, dataset_id, bundle_export_id)`

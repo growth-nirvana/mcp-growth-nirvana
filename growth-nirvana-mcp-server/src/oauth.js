@@ -23,6 +23,7 @@ export const MCP_SCOPES = [
   "run:packages",
   "run:dataset_bundle_exports",
   "write:dataset_contexts",
+  "write:datasets",
   "write:hotglue_connections",
   "read:aria_connections",
   "write:aria_connections",
