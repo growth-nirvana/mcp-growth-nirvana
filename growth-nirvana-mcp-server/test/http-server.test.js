@@ -130,5 +130,6 @@ test("initialize tells the client to ask which account when there are several", 
   assert.match(body.result.instructions, /list_my_accounts/);
   assert.match(body.result.instructions, /ask them; never guess/);
   assert.match(body.result.instructions, /docs\.growthnirvana\.com/);
-  assert.equal(body.result.serverInfo.version, "1.9.0");
+  assert.match(body.result.instructions, /get_guide\(topic\)/);
+  assert.equal(body.result.serverInfo.version, "1.10.0");
 });
