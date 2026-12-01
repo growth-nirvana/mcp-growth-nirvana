@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "../src/server.js";
-import { creativeCopy, creativeVideoId, getAdCreativeMedia, MEDIA_MAX_ADS } from "../src/meta-creatives.js";
+import { creativeCopy, creativeVideoId, getAdCreativeMedia, MEDIA_MAX_ADS, PAGE_SIGN_IN_LINE } from "../src/meta-creatives.js";
 
 const BASE = "https://example.com/api/v1/mcp";
 const FBCDN = "https://scontent-iad3-1.xx.fbcdn.net/v/t45.1600-4/frame.jpg?stp=dst-jpg&_nc_sid=abc&oh=sig&oe=6799";
@@ -117,16 +117,54 @@ test("returns the ad's copy and its 1080x1920 frame as image content", async () 
   assert.ok(!seen.some((request) => request.path === "/777"), "no video lookup unless asked");
 });
 
-test("a Page-owned video (#10) is reported clearly and found in the ad account's library", async () => {
-  mockGn(songscriptionMeta);
+test("a Page video the sign-in can't read (#10) says to sign in again, and still finds the file in the ad account's library", async () => {
+  // Songscription (aria_101, 2026-12-01): the token had ads_management, ads_read and public_profile only.
+  const seen = mockGn(songscriptionMeta);
   const result = await tool().handler({ account_id: "101", connector_id: "aria_101", ad_ids: ["120200000000001"], include_video_source: true });
 
   const ad = result.structuredContent.data.ads[0];
+  assert.equal(ad.video_error, "Sign in again and allow your Page to get video frames.");
+  assert.equal(ad.video_error, PAGE_SIGN_IN_LINE);
   assert.equal(ad.video_source, "https://video.xx.fbcdn.net/v/777.mp4?sig=1");
-  assert.match(ad.notes.join(" "), /Video 777 belongs to the Facebook Page/);
-  assert.match(ad.notes.join(" "), /Meta error #10/);
-  assert.match(ad.notes.join(" "), /\/act_555\/advideos/);
+  assert.equal(ad.video_thumbnails, undefined);
+  assert.deepEqual(ad.notes, []);
+  assert.deepEqual(seen.find((request) => request.path === "/777").query, { fields: "source,length,thumbnails" });
   assert.ok(result.content.some((block) => block.type === "image"), "the frame still comes back");
+});
+
+test("a sign-in with the Page permissions gets the Page video's source and thumbnails", async () => {
+  const seen = mockGn((path, query) => {
+    if (path === "/777") {
+      return ok({
+        id: "777",
+        source: "https://video.xx.fbcdn.net/v/777-page.mp4?sig=2",
+        length: 15.2,
+        thumbnails: { data: [{ id: "t1", uri: "https://scontent.xx.fbcdn.net/v/t1.jpg", width: 1080, height: 1920, scale: 1, is_preferred: true }] },
+      });
+    }
+    return songscriptionMeta(path, query);
+  });
+  const result = await tool().handler({ account_id: "101", connector_id: "aria_101", ad_ids: ["120200000000001"], include_video_source: true });
+
+  const ad = result.structuredContent.data.ads[0];
+  assert.equal(ad.video_source, "https://video.xx.fbcdn.net/v/777-page.mp4?sig=2");
+  assert.equal(ad.video_length_seconds, 15.2);
+  assert.deepEqual(ad.video_thumbnails, [{ uri: "https://scontent.xx.fbcdn.net/v/t1.jpg", width: 1080, height: 1920, is_preferred: true }]);
+  assert.equal(ad.video_error, undefined);
+  assert.ok(!seen.some((request) => request.path === "/act_555/advideos"), "no library lookup when the Page answers");
+});
+
+test("a Page video #10 with no ad account to fall back on still says to sign in again", async () => {
+  mockGn((path, query) => {
+    if (path === "/120200000000001") {
+      return ok({ id: "120200000000001", name: "x", creative: { id: "900001", video_id: "777" } });
+    }
+    return songscriptionMeta(path, query);
+  });
+  const result = await tool().handler({ account_id: "101", connector_id: "aria_101", ad_ids: ["120200000000001"], include_video_source: true });
+  const ad = result.structuredContent.data.ads[0];
+  assert.equal(ad.video_error, PAGE_SIGN_IN_LINE);
+  assert.equal(ad.video_source, undefined);
 });
 
 test("lists an ad account's ads with a limit and status filter", async () => {

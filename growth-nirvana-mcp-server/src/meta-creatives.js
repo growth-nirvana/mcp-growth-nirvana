@@ -85,30 +85,35 @@ function failure(error) {
   return { code: error.code || "error", message: error.message, reconnect_required: error.reconnectRequired || undefined };
 }
 
-export function videoPageNote(videoId, adAccountId) {
-  const library = adAccountId
-    ? `GET /act_${adAccountId}/advideos?fields=id,title,source,picture,thumbnails,length (match id ${videoId})`
-    : "the ad account's GET /act_{id}/advideos (match the id)";
-  return (
-    `Video ${videoId} belongs to the Facebook Page, and this sign-in has no permission on that Page (Meta error #10). ` +
-    `The opening frame here comes from the creative. For the video file use ${library}; its source is a time-limited MP4 URL.`
-  );
+// A creative's video belongs to the Facebook Page: reading it (GET /{video_id}) needs the Page
+// permissions (pages_read_engagement, pages_show_list), which a Meta sign-in made before they were
+// asked for, or one where the Page was left unticked, hasn't got. Meta answers (#10).
+export const PAGE_SIGN_IN_LINE = "Sign in again and allow your Page to get video frames.";
+export const VIDEO_FIELDS = "source,length,thumbnails";
+
+function videoThumbnails(body) {
+  const list = Array.isArray(body?.thumbnails?.data) ? body.thumbnails.data : Array.isArray(body?.thumbnails) ? body.thumbnails : [];
+  return list
+    .filter((thumb) => thumb && thumb.uri)
+    .map((thumb) => ({ uri: thumb.uri, width: thumb.width ?? null, height: thumb.height ?? null, is_preferred: thumb.is_preferred === true }));
 }
 
+// The Page's video: its MP4 source and thumbnails. When the sign-in can't read the Page
+// (#10), page_denied with the one line to tell the user, and the source from the ad account's
+// library when it is there (that needs no Page permission, but has no Page thumbnails).
 async function videoSource(request, ctx, videoId, adAccountId) {
-  const result = await metaRequest(request, ctx, `/${videoId}`, { query: { fields: "id,source,length,picture" } });
+  const result = await metaRequest(request, ctx, `/${videoId}`, { query: { fields: VIDEO_FIELDS } });
   const error = graphError(result.body);
-  if (!error) return { source: result.body?.source ?? null, length: result.body?.length ?? null };
+  if (!error) {
+    return { source: result.body?.source ?? null, length: result.body?.length ?? null, thumbnails: videoThumbnails(result.body) };
+  }
   if (Number(error.code) !== 10) return { error: { code: `meta_${error.code}`, message: error.message } };
-
-  const note = videoPageNote(videoId, adAccountId);
-  if (!adAccountId) return { note };
+  if (!adAccountId) return { pageDenied: true };
   const library = await metaRequest(request, ctx, `/act_${adAccountId}/advideos`, {
-    query: { fields: "id,source,length,picture", limit: 100 },
+    query: { fields: "id,source,length", limit: 100 },
   });
   const match = Array.isArray(library.body?.data) ? library.body.data.find((video) => String(video.id) === String(videoId)) : null;
-  if (match?.source) return { source: match.source, length: match.length ?? null, note: `${note} Found it in the ad account's library.` };
-  return { note: `${note} It wasn't in the first 100 videos of that library.` };
+  return { pageDenied: true, source: match?.source ?? null, length: match?.length ?? null };
 }
 
 async function describeAd(request, ctx, ad) {
@@ -163,7 +168,8 @@ async function describeAd(request, ctx, ad) {
     const video = await videoSource(request, ctx, entry.video_id, entry.ad_account_id);
     if (video.source) entry.video_source = video.source;
     if (video.length) entry.video_length_seconds = video.length;
-    if (video.note) entry.notes.push(video.note);
+    if (video.thumbnails?.length) entry.video_thumbnails = video.thumbnails;
+    if (video.pageDenied) entry.video_error = PAGE_SIGN_IN_LINE;
     if (video.error) entry.notes.push(`The video lookup failed: ${video.error.message}`);
   }
   return { entry, image };

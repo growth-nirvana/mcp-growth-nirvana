@@ -25,12 +25,14 @@ For each ad it returns the ad name, creative id, video_id, primary text and head
 
 ## Videos
 
-The video behind a video creative usually belongs to the Facebook Page, not the ad account. `GET /{video_id}` then fails with `(#10)`, because the sign-in has no Page permission. That isn't a broken connector:
+The video behind a video creative belongs to the Facebook Page, not the ad account. Read it from the Page: `GET /{video_id}` with `fields=source,length,thumbnails`. `source` is a time-limited MP4 URL (downloading it can take a large `maxBytes`, up to 10 MB); `thumbnails.data` lists the Page's frames with `uri`, `width`, `height` and `is_preferred`. `get_ad_creative_media` with `include_video_source` does this per ad.
+
+That needs the sign-in's Page permissions (`pages_read_engagement`, `pages_show_list`). A sign-in without them gets `(#10)`; the connector still syncs. Tell the user, in these words: "Sign in again and allow your Page to get video frames." They sign in again on the connection and tick the Page on Meta's consent screen. Meanwhile:
 - The opening frame from step 2 is usually enough to see the ad.
-- For the video file, the ad account's library has it: `GET /act_{id}/advideos` with `fields=id,title,source,picture,thumbnails,length` (page through `paging.next`) and match the `id`. `source` is a time-limited MP4 URL; downloading it can take a large `maxBytes` (up to 10 MB).
+- The ad account's library still has the file: `GET /act_{id}/advideos` with `fields=id,source,length` (page through `paging.next`) and match the `id`.
 
 ## Don't
 
 - Don't rely on ad previews (`/{ad_id}/previews`): they return an iframe on business.facebook.com that you can't load or see.
 - Don't use the default 64×64 thumbnail to describe a creative.
-- Don't ask for Page fields or `business`; the sign-in usually lacks those permissions.
+- Don't ask for `business`; most sign-ins lack that permission.
