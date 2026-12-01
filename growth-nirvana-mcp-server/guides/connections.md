@@ -24,13 +24,25 @@ description: Connect a source to BigQuery (Aria), read and change connectors, ad
 
 1. `list_connector_types` (`source_name` or `connector_key` optional): each kind's `sign_in` (`oauth` | `credential` | `inbox` | `none` | `imported`), `next_step`, `required_settings`, streams, and with one kind its `config_schema`.
 2. `create_connection` (`source_name`, `name`, `start_date`, `config` in runner shape) -> `connector_id` `aria_{id}` and `next_step`.
-3. The sign-in: `start_authorization` (oauth; an `authorization_url` the client opens, valid 7 days), `request_credentials` (credential; a one-time `credentials_url`), `get_inbox_address` (inbox; the address to send report emails to); Google Sheets: share each sheet with `share_with_email`.
+3. The sign-in: `start_authorization` (oauth; an `authorization_url` the user opens or sends to whoever holds the login; no GN login needed, valid 7 days, shown once), `request_credentials` (credential; a one-time `credentials_url`), `get_inbox_address` (inbox; the address to send report emails to); Google Sheets: share each sheet with `share_with_email`.
 4. `configure_connection` (config keys to set, or `null` to remove; `streams`, `all_streams`, `start_date`, `name`; keeps the rest).
 5. `set_schedule` (`cron`, `timezone`, `enabled`) and `set_run_after` (`dataset_id`, `connection_id` or `null`): the dataset runs after each sync that loaded rows.
 
-`get_connection` shows config without secrets, `signed_in`, `auth_status`, streams, schedule, last runs and datasets that run after it. `delete_connection` deletes it on the runner and in GN, keeping its BigQuery data; refused while a sync runs. `check_hotglue_sign_in` / `copy_hotglue_sign_in` reuse a Hotglue Google Ads or Facebook sign-in.
+`get_connection` shows config without secrets, `signed_in`, `auth_status`, streams, schedule, last runs and datasets that run after it. `delete_connection` deletes it on the runner and in GN, keeping its BigQuery data; refused while a sync runs.
 
-Scopes: `read:aria_connections` (reads), `write:aria_connections` (writes; GN support users), `write:aria_hotglue_sign_in_copy`. Needs the account's Aria flag.
+### New connector or sign in again?
+
+- **New connector:** the account doesn't have this source (or needs a second login for it): steps 1-5 above.
+- **Sign in again:** a connection exists but its sign-in expired or was revoked (`get_connection`: `signed_in` false, state `reconnect`), or the user wants another login. Don't create a new connection: `start_authorization` with its `connection_id` (`sign_in_again` true). It keeps the connection's settings, streams, accounts, schedule and BigQuery data; only the login is replaced.
+
+### Who can
+
+- Client users do this for their own account (one they're a member of), with the same rights GN's connection pages give them: in accounts that connect only through Aria, admins and owners. GN support can in any account.
+- `not_allowed`: their role can't; the message says who can. Pass it on; don't retry.
+- `aria_not_enabled`: Aria connections aren't turned on for the account; the user asks Growth Nirvana.
+- `insufficient_scope`: the sign-in didn't tick `write:aria_connections`; reconnect Growth Nirvana and tick "Add and set up data connections, and make their sign-in links".
+
+Scopes: `read:aria_connections` (reads), `write:aria_connections` (writes). GN support only: `check_hotglue_sign_in` / `copy_hotglue_sign_in` (`write:aria_hotglue_sign_in_copy`).
 
 After a new connection syncs, a reporting dataset can be added with `install_all_paid_pro` (ad platforms) or `create_dataset` (a plain dataset).
 

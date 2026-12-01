@@ -1128,6 +1128,17 @@ test("aria_connector_command describes the scopes and that secrets go through re
   assert.match(description, /secret_in_config/);
 });
 
+test("aria_connector_command tells Claude client users can connect their own account, and new connector vs sign in again", () => {
+  const server = buildServer();
+  const { description } = server._registeredTools.aria_connector_command;
+  assert.match(description, /client users run these for their own account/);
+  assert.match(description, /sign_in_again true/);
+  assert.match(description, /aria_not_enabled means Growth Nirvana has to turn them on/);
+  assert.match(description, /reconnect Growth Nirvana and tick/);
+  assert.match(description, /check_hotglue_sign_in \/ copy_hotglue_sign_in: GN support only/);
+  assert.doesNotMatch(description, /Writes need a GN support user/);
+});
+
 test("hotglue_connector_command sets a schedule on the bare connection id", async () => {
   const server = buildServer();
   assert.ok(Object.keys(server._registeredTools).includes("hotglue_connector_command"));
