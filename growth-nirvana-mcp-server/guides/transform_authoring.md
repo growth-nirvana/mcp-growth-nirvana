@@ -1,0 +1,86 @@
+---
+title: Write and validate transformation SQL
+description: Draft or edit a dataset's transformation models (combined_report variants, new marts) and validate them with a dry run before handing them off.
+---
+
+# Write and validate transformation SQL
+
+## Rules
+
+- **Dry-run before every handoff.** `create_dry_run` then `get_dry_run` until it succeeds. Never hand off SQL that hasn't passed.
+- **Never execute transformation SQL.** Don't send it to `create_query_execution` unless the user asks to run it as a one-off analysis query. Hand it off as "ready for upload".
+- **Don't remove or rename output columns.** Dashboards (Looker Studio and others) bind to column names. Only add.
+- Dry runs check one model at a time. Don't use `run_with_dependencies` unless the user asks.
+
+## 1. Load the context with SQL
+
+`get_dataset_context(account_id, datasetId, includeSql: true)`. In `data.compiledSql.<slug>`: `sql` (rendered, runnable), `compiled` (true when Liquid was rendered), `compile_error` (set when rendering failed; then export the bundle for the raw template, get_guide("dataset_export")). `list_dataset_transformation_models` / `get_dataset_transformation_model` give the stored model and its id.
+
+## 2. Pick the target
+
+| Goal | Model |
+|---|---|
+| New paid media metric | `combined_report` |
+| Funnel metric | `combined_report_ff` |
+| New custom output | a new slug reading `{{ models.self.combined_report }}` |
+| Budget or pacing change | `pacing_report` |
+
+Keep each variant's meaning unless the user asks to change it.
+
+## 3. Conventions
+
+- BigQuery standard SQL.
+- `SAFE_DIVIDE(a, NULLIF(b, 0))` for every ratio; never a bare `/`.
+- Spend is `_cost` in the combined_report family. `ROUND(..., 2)` for money and ratios.
+- Keep the standard dimensions: `date`, `channel`, `campaign_name`, `campaign_id`, `account_id`, `account_name`.
+- Keep the `_ff` channel renames:
+
+```sql
+CASE WHEN channel = 'Facebook' THEN 'Meta'
+     WHEN channel = 'Microsoft' THEN 'Bing'
+     WHEN channel = 'Twitter' THEN 'X'
+     ELSE channel END AS channel
+```
+
+- Reference other models with `{{ models.self.<slug> }}`.
+
+## 4. Dry run (never skip)
+
+```
+create_dry_run(account_id, query: "<SQL>", context: "TransformationModel", dataset_id, queryable_id?: <model id>, run_with_liquid: true)
+get_dry_run(account_id, dry_run_id)    -> success | failed with error_message
+```
+
+Use `run_with_liquid: true` when the SQL has Liquid (`{{ }}`, `{% %}`). On failure read `error_message`, fix and dry-run again. If it passes but the logic looks off, run a small diagnostic query on the affected columns.
+
+## 5. Hand off
+
+Give the user: the dataset and model slug, what changed and why (a short SQL diff), the `dry_run_id` and its status, any assumptions, and the line **"Ready for upload. Do not execute directly."**
+
+## Examples
+
+Add CPM to `combined_report_ff`:
+
+```sql
+SELECT *, ROUND(SAFE_DIVIDE(_cost * 1000, NULLIF(_impressions, 0)), 2) AS cpm
+FROM {{ models.self.combined_report_ff_base }}
+```
+
+A weekly rollup mart:
+
+```sql
+SELECT DATE_TRUNC(date, WEEK) AS week_start, channel,
+  ROUND(SUM(_cost), 2) AS spend, SUM(_clicks) AS clicks, SUM(_conversions) AS conversions,
+  ROUND(SAFE_DIVIDE(SUM(_cost), NULLIF(SUM(_conversions), 0)), 2) AS cpa
+FROM {{ models.self.combined_report }}
+WHERE channel IS NOT NULL
+GROUP BY 1, 2
+```
+
+Brand campaigns only:
+
+```sql
+SELECT * FROM {{ models.self.combined_report }} WHERE LOWER(campaign_name) LIKE '%brand%'
+```
+
+Related: get_guide("scd_to_merge") for SCD Type 2 models, get_guide("fivetran_to_hotglue") for package models moving off Fivetran.
