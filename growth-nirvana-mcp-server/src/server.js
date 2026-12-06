@@ -21,13 +21,22 @@ import {
   unknownTopicMessage,
 } from "./guides.js";
 import { MEDIA_DEFAULT_ADS, MEDIA_MAX_ADS, getAdCreativeMedia } from "./meta-creatives.js";
+import {
+  accountField,
+  accountOptional,
+  destructiveAnnotations,
+  destructiveIdempotentAnnotations,
+  idField,
+  jsonObject,
+  normalizeAccountId,
+  readAnnotations,
+  writeAnnotations,
+  writeIdempotentAnnotations,
+} from "./tool-common.js";
+import { CONNECTION_TOOLS } from "./connection-tools.js";
 
-const ACCOUNT_ID_DESCRIPTION =
-  "Growth Nirvana account id (from list_my_accounts). A signed-in user may belong to several client accounts: if they haven't said which one and list_my_accounts returns more than one, ask them before calling. 'self' (the default) works only when the user has exactly one account.";
-const accountField = z
-  .union([z.literal("self"), z.string().min(1), z.number()])
-  .describe(ACCOUNT_ID_DESCRIPTION);
-const accountOptional = z.object({ account_id: accountField.optional() });
+export { normalizeAccountId };
+
 const qRequired = z.object({ q: z.string().min(1) });
 const pagingFields = {
   page: z.number().int().positive().optional(),
@@ -38,8 +47,6 @@ const contextPagingFields = {
   page: z.number().int().positive().optional(),
   perPage: z.number().int().positive().optional(),
 };
-const idField = z.union([z.string(), z.number()]);
-const jsonObject = z.record(z.string(), z.any());
 const reportTemplatePayload = {
   name: z.string().min(1),
   description: z.string().optional(),
@@ -55,45 +62,6 @@ const reportSpecPayload = {
   name: z.string().min(1).optional(),
   overrides: jsonObject.optional(),
   lastEditedBy: z.enum(["assistant", "user", "agent", "system"]).optional(),
-};
-// MCP tool annotations. Every tool takes one of these (get_guide and suggest_dataset_context keep
-// their own read-only sets):
-// - readAnnotations: only reads; changes nothing in GN, BigQuery or a platform.
-// - writeAnnotations: adds or starts something (a record, a run) without deleting or overwriting.
-// - writeIdempotentAnnotations: a non-destructive write that changes nothing more when repeated.
-// - destructiveAnnotations: can delete, cancel, kill, replace or overwrite saved content or data,
-//   directly or through one of its commands or routes.
-// - destructiveIdempotentAnnotations: destructive, but repeating it with the same input changes
-//   nothing more (a cancel, a kill, a PUT, a PATCH to the same values).
-const readAnnotations = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: true,
-};
-const writeAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: true,
-};
-const writeIdempotentAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: true,
-};
-const destructiveAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: true,
-  idempotentHint: false,
-  openWorldHint: true,
-};
-const destructiveIdempotentAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: true,
-  idempotentHint: true,
-  openWorldHint: true,
 };
 // The platforms GN's platform API knows today. GN's registry is the authority (an unknown key is
 // refused there), so any lowercase platform key passes here: a connector that gains an API on
@@ -198,15 +166,7 @@ export function toToolSuccess(body, { hint } = {}) {
   return sizedToolResult(payload, { hint });
 }
 
-// The same in both auth modes: the caller names the account, or gets "self". With OAuth, Rails
-// checks the signed-in user's membership in that account on every call and resolves "self"
-// only when the user has exactly one account.
-export function normalizeAccountId(value) {
-  if (value === undefined || value === null || value === "") return "self";
-  return String(value);
-}
-
-export const SERVER_VERSION = "1.13.0";
+export const SERVER_VERSION = "1.14.0";
 const SERVER_INSTRUCTIONS = [
   "Growth Nirvana (GN) turns each client account's ad, analytics and CRM data into BigQuery datasets. Use these tools to find a client's data, query it, check it against the platforms' live APIs, connect sources, write SQL models and build reports.",
   "Accounts: one sign-in can cover several client accounts. Unless the user named the account, call list_my_accounts; if it returns more than one and the user hasn't said which, ask them; never guess. Pass that account's id as account_id on every call. Each result has an `account` {id, name}: say which client the data came from, and don't mix clients in one answer unless the user asked to compare them.",
@@ -370,6 +330,29 @@ function registerTool(server, config, name, meta, handler) {
       return toToolError(error);
     }
   });
+}
+
+// Registers tools declared as specs in their own modules (connection-tools.js): account_id is
+// added to each input, and request(args, accountId) names the GN route.
+export function registerSpecTools(server, config, specs) {
+  for (const spec of specs) {
+    registerTool(
+      server,
+      config,
+      spec.name,
+      {
+        title: spec.title,
+        description: spec.description,
+        inputSchema: accountOptional.extend(spec.input),
+        annotations: spec.annotations,
+      },
+      async (args, request) => {
+        const accountId = normalizeAccountId(args.account_id);
+        const route = spec.request(args, accountId);
+        return request(route.method, route.path, route.params ?? {}, route.body, accountId);
+      },
+    );
+  }
 }
 
 function withDefaultMaxBytes(args) {
@@ -1022,6 +1005,8 @@ export function createServer(config) {
     },
   );
 
+
+  registerSpecTools(server, config, CONNECTION_TOOLS);
 
   registerTool(
     server,
