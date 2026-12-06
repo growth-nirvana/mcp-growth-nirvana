@@ -36,11 +36,12 @@ The setup steps, settings and every table and column of each source: https://doc
 ### Undo, delete and restore
 
 - Every settings change is a version: `get_connection_history(connection_id)` lists them (who, what changed); `revert_connection(connection_id, version_id)` puts name, settings and schedule back as they were right after that version (the revert is a new version).
-- `delete_connection` pauses the connection; `restore_connection` brings it back with its settings, schedule and history for 30 days, then it is purged. BigQuery data is kept. Refused while a sync runs. Growth Nirvana only for now: a client who wants a connection deleted asks Growth Nirvana.
+- `pause_connection` stops a connection's scheduled syncs and keeps everything else; `resume_connection` turns them back on. Managers and above.
+- `delete_connection` pauses the connection; `restore_connection` brings it back with its settings, schedule and history for 30 days, then it is purged. BigQuery data is kept. Refused while a sync runs. Account admins and owners can delete; a manager pauses instead.
 
 ### Who can
 
-- Client users do this for their own account (one they're a member of), with the same rights GN's connection pages give them: in accounts that connect only through Aria, managers, admins and owners. GN support can do everything in any account.
+- Client users do this for their own account (one they're a member of), with the same rights GN's connection pages give them: in accounts that connect only through Aria, managers, admins and owners (deleting: admins and owners). GN support can do everything in any account.
 - `not_allowed`: their role can't; the message says who can. Pass it on; don't retry.
 - `aria_not_enabled`: Aria connections aren't turned on for the account; the user asks Growth Nirvana.
 - `insufficient_scope`: the sign-in didn't tick `write:aria_connections`; reconnect Growth Nirvana and tick "Add and set up data connections, and make their sign-in links".

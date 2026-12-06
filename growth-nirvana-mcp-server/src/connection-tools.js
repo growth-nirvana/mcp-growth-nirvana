@@ -314,6 +314,23 @@ export const CONNECTION_TOOLS = [
     }),
   },
   {
+    name: "pause_connection",
+    title: "Pause a connection",
+    description:
+      "Stop a connection's scheduled syncs, keeping its settings, sign-in and data; resume_connection turns them back on. Scope: write:aria_connections.",
+    annotations: writeIdempotentAnnotations,
+    input: { connection_id: connectionId },
+    request: (args, accountId) => ariaCommand(accountId, "pause_connection", { connection_id: bareId(args.connection_id) }),
+  },
+  {
+    name: "resume_connection",
+    title: "Resume a connection",
+    description: "Turn a paused connection's scheduled syncs back on. Scope: write:aria_connections.",
+    annotations: writeIdempotentAnnotations,
+    input: { connection_id: connectionId },
+    request: (args, accountId) => ariaCommand(accountId, "resume_connection", { connection_id: bareId(args.connection_id) }),
+  },
+  {
     name: "restore_connection",
     title: "Restore a connection",
     description:
@@ -342,7 +359,7 @@ export const CONNECTION_TOOLS = [
     name: "delete_connection",
     title: "Delete a connection",
     description:
-      "Delete a connection: it stops syncing and is paused, and restore_connection can bring it back for 30 days; after that it is purged. Its BigQuery data is kept. Refused while a sync runs. Growth Nirvana staff only for now. Scope: write:aria_connections.",
+      "Delete a connection: it stops syncing and is paused, and restore_connection can bring it back for 30 days; after that it is purged. Its BigQuery data is kept. Refused while a sync runs. Account admins and owners can delete; managers can pause_connection instead. Scope: write:aria_connections.",
     annotations: destructiveIdempotentAnnotations,
     input: { connection_id: connectionId },
     request: (args, accountId) => ariaCommand(accountId, "delete_connection", { connection_id: bareId(args.connection_id) }),

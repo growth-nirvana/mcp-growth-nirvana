@@ -90,6 +90,8 @@ test("no tool that writes is marked read-only", () => {
     "revert_connection",
     "set_connection_schedule",
     "set_run_after",
+    "pause_connection",
+    "resume_connection",
   ];
   const tools = buildServer()._registeredTools;
   for (const name of writes) {

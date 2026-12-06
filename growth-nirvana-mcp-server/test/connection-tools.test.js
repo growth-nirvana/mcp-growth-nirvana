@@ -63,6 +63,8 @@ const EXPECTED = {
   set_connection_schedule: writeIdempotentAnnotations,
   set_run_after: writeIdempotentAnnotations,
   restore_connection: writeIdempotentAnnotations,
+  pause_connection: writeIdempotentAnnotations,
+  resume_connection: writeIdempotentAnnotations,
   revert_connection: writeIdempotentAnnotations,
   delete_connection: destructiveIdempotentAnnotations,
   cancel_run: destructiveIdempotentAnnotations,
@@ -91,6 +93,9 @@ test("delete_connection says it pauses and can be restored for 30 days", () => {
   assert.match(description, /paused/);
   assert.match(description, /restore_connection/);
   assert.match(description, /30 days/);
+  assert.match(description, /admins and owners/);
+  assert.match(description, /pause_connection/);
+  assert.doesNotMatch(description, /staff only/);
 });
 
 test("connection ids must be aria_{id} or {id}", () => {
@@ -170,6 +175,8 @@ test("write tools map to their aria commands and payloads", async () => {
       { connection_id: "7", name: "New", config: { lookback_days: null } },
     ],
     ["restore_connection", { connection_id: "aria_7" }, "restore_connection", { connection_id: "7" }],
+    ["pause_connection", { connection_id: "aria_7" }, "pause_connection", { connection_id: "7" }],
+    ["resume_connection", { connection_id: 7 }, "resume_connection", { connection_id: "7" }],
     ["revert_connection", { connection_id: "aria_7", version_id: 31 }, "revert_connection", { connection_id: "7", version_id: "31" }],
     ["delete_connection", { connection_id: "aria_7" }, "delete_connection", { connection_id: "7" }],
     ["get_connection_schedule", { connection_id: "aria_7" }, "get_schedule", { connection_id: "7" }],
