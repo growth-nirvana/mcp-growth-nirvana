@@ -58,6 +58,10 @@ const DESTRUCTIVE_TOOLS = [
   "delete_connection",
   "cancel_run",
   "backfill_connection",
+  "change_dataset_package_version",
+  "rollback_dataset_package_version",
+  "uninstall_dataset_package",
+  "delete_transformation_model",
 ];
 
 test("tools that can delete, cancel, kill or overwrite are marked destructive", () => {
@@ -92,6 +96,11 @@ test("no tool that writes is marked read-only", () => {
     "set_run_after",
     "pause_connection",
     "resume_connection",
+    "restore_dataset_package",
+    "create_transformation_model",
+    "update_transformation_model",
+    "revert_transformation_model",
+    "restore_transformation_model",
   ];
   const tools = buildServer()._registeredTools;
   for (const name of writes) {
@@ -117,6 +126,9 @@ test("read tools are read-only", () => {
     "list_connection_sources",
     "get_connection_history",
     "get_connection_schedule",
+    "get_dataset_package",
+    "get_dataset_package_upgrade_plan",
+    "list_transformation_model_versions",
   ]) {
     assert.equal(tools[name].annotations.readOnlyHint, true, `${name}: readOnlyHint`);
     assert.equal(tools[name].annotations.destructiveHint, false, `${name}: destructiveHint`);

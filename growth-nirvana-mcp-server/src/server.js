@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { getConfig } from "./config.js";
-import { railsGet, railsPatch, railsPost, railsPut, toToolError } from "./http.js";
+import { railsGet, railsPatch, railsPost, railsPut, railsRequest, toToolError } from "./http.js";
 import { sizeHintFor, sizedToolResult } from "./tool-result.js";
 import {
   platformRequestBody,
@@ -34,6 +34,8 @@ import {
   writeIdempotentAnnotations,
 } from "./tool-common.js";
 import { CONNECTION_TOOLS } from "./connection-tools.js";
+import { PACKAGE_TOOLS } from "./package-tools.js";
+import { TRANSFORMATION_TOOLS } from "./transformation-tools.js";
 
 export { normalizeAccountId };
 
@@ -311,6 +313,7 @@ async function doRequest(method, path, params, body, accountId) {
   if (method === "GET") return railsGet(common);
   if (method === "POST") return railsPost(common);
   if (method === "PUT") return railsPut(common);
+  if (method === "DELETE") return railsRequest({ ...common, method: "DELETE" });
   return railsPatch(common);
 }
 
@@ -1007,6 +1010,8 @@ export function createServer(config) {
 
 
   registerSpecTools(server, config, CONNECTION_TOOLS);
+  registerSpecTools(server, config, PACKAGE_TOOLS);
+  registerSpecTools(server, config, TRANSFORMATION_TOOLS);
 
   registerTool(
     server,
@@ -1584,11 +1589,12 @@ export function createServer(config) {
     {
       title: "List Dataset Transformation Models",
       annotations: readAnnotations,
-      description: "GET /accounts/:account_id/datasets/:dataset_id/transformation_models. Scope: read:transformation_models.",
+      description: "GET /accounts/:account_id/datasets/:dataset_id/transformation_models. deleted: true lists the deleted models that can still be restored (until purge_at). Scope: read:transformation_models.",
       inputSchema: accountOptional.extend({
         dataset_id: z.union([z.string(), z.number()]),
         ...pagingFields,
         folder_id: z.union([z.string(), z.number()]).optional(),
+        deleted: z.boolean().optional(),
       }),
     },
     async (args, request) => {
@@ -1601,6 +1607,7 @@ export function createServer(config) {
           per_page: args.per_page,
           updated_since: args.updated_since,
           folder_id: args.folder_id,
+          deleted: args.deleted ? "true" : undefined,
         },
         undefined,
         accountId,
