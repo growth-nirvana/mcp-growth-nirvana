@@ -206,7 +206,7 @@ export function normalizeAccountId(value) {
   return String(value);
 }
 
-export const SERVER_VERSION = "1.12.0";
+export const SERVER_VERSION = "1.13.0";
 const SERVER_INSTRUCTIONS = [
   "Growth Nirvana (GN) turns each client account's ad, analytics and CRM data into BigQuery datasets. Use these tools to find a client's data, query it, check it against the platforms' live APIs, connect sources, write SQL models and build reports.",
   "Accounts: one sign-in can cover several client accounts. Unless the user named the account, call list_my_accounts; if it returns more than one and the user hasn't said which, ask them; never guess. Pass that account's id as account_id on every call. Each result has an `account` {id, name}: say which client the data came from, and don't mix clients in one answer unless the user asked to compare them.",
@@ -1822,9 +1822,9 @@ export function createServer(config) {
     "create_query_execution",
     {
       title: "Create Query Execution",
-      annotations: destructiveAnnotations,
+      annotations: readAnnotations,
       description:
-        "POST /accounts/:account_id/query_executions: run analysis SQL on BigQuery. GN runs the SQL as given (DML and DDL are not blocked), so send only SELECT queries. Reference tables as `<meta.bqDataset>.<table>` from get_dataset_context; never guess dataset or field names. Poll get_query_execution until run_state is done. Never send transformation or model SQL here (dry-run it with create_dry_run). get_guide(\"bundle_query\"). Scope: run:query_executions.",
+        "POST /accounts/:account_id/query_executions: run one SELECT on BigQuery. SELECT only; GN dry-runs the SQL and refuses other statements (422 not_a_select) — use create_statement_execution for INSERT, UPDATE, DELETE, MERGE, CREATE, DROP, ALTER or TRUNCATE. Reference tables as `<meta.bqDataset>.<table>` from get_dataset_context; never guess dataset or field names. Poll get_query_execution until run_state is done. Never send transformation or model SQL here (dry-run it with create_dry_run). get_guide(\"bundle_query\"). Scope: run:query_executions.",
       inputSchema: accountOptional.extend({
         query: z.string().min(1),
         saved_query_id: z.union([z.string(), z.number()]).optional(),
@@ -1852,12 +1852,43 @@ export function createServer(config) {
   registerTool(
     server,
     config,
+    "create_statement_execution",
+    {
+      title: "Run a DML or DDL statement",
+      annotations: destructiveAnnotations,
+      description:
+        "POST /accounts/:account_id/statement_executions: run one DML or DDL statement on BigQuery (INSERT, UPDATE, DELETE, MERGE, CREATE, CREATE OR REPLACE, DROP, ALTER, TRUNCATE). This changes or deletes tables in the client's datasets: show the user the exact SQL and ask before running it, every time. Needs scope run:sql_statements and the manager role or above in the account (contributors get 403 role_not_allowed). GN dry-runs it first and records the statement type, the tables it reads and changes, who asked and when the job started; a SELECT is refused (not_a_statement), and scripts go one statement per call. Poll get_query_execution with the returned id until run_state is done; includeResults: true gives num_dml_affected_rows or ddl_operation_performed.",
+      inputSchema: accountOptional.extend({
+        query: z.string().min(1),
+        run_with_liquid: z.boolean().optional(),
+      }),
+    },
+    async (args, request) => {
+      const accountId = normalizeAccountId(args.account_id);
+      return request(
+        "POST",
+        `/accounts/${accountId}/statement_executions`,
+        {},
+        {
+          query_execution: {
+            query: args.query,
+            run_with_liquid: args.run_with_liquid ?? false,
+          },
+        },
+        accountId,
+      );
+    },
+  );
+
+  registerTool(
+    server,
+    config,
     "get_query_execution",
     {
       title: "Get Query Execution",
       annotations: readAnnotations,
       description:
-        "GET /accounts/:account_id/query_executions/:id. Poll until run_state is done; on errored read error_message, fix the SQL and run it again. includeResults: true with row_limit (for example 200) returns the rows; truncated: true means raise row_limit or aggregate more. Scope: run:query_executions.",
+        "GET /accounts/:account_id/query_executions/:id (also statement executions). Poll until run_state is done; on errored read error_message, fix the SQL and run it again. includeResults: true with row_limit (for example 200) returns the rows; truncated: true means raise row_limit or aggregate more. Scope: run:query_executions or run:sql_statements.",
       inputSchema: accountOptional.extend({
         query_execution_id: z.union([z.string(), z.number()]),
         include: z.enum(["results"]).optional(),
@@ -1888,7 +1919,7 @@ export function createServer(config) {
     {
       title: "Cancel Query Execution",
       annotations: destructiveIdempotentAnnotations,
-      description: "PATCH /accounts/:account_id/query_executions/:id/cancel. Scope: run:query_executions.",
+      description: "PATCH /accounts/:account_id/query_executions/:id/cancel. Scope: run:query_executions or run:sql_statements.",
       inputSchema: accountOptional.extend({ query_execution_id: z.union([z.string(), z.number()]) }),
     },
     async (args, request) => {

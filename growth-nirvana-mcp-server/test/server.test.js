@@ -329,6 +329,91 @@ test("create_query_execution maps POST body and endpoint", async () => {
   });
 });
 
+test("create_statement_execution posts the statement to statement_executions", async () => {
+  const server = buildServer();
+  const tool = server._registeredTools.create_statement_execution;
+  let requestBody = null;
+  let methodSeen = "";
+  let urlSeen = "";
+
+  globalThis.fetch = async (url, options) => {
+    urlSeen = url;
+    methodSeen = options.method;
+    requestBody = JSON.parse(options.body);
+    return jsonResponse(202, { data: { id: 124, run_state: "inactive", kind: "statement" }, errors: [] });
+  };
+
+  await tool.handler({
+    account_id: "42",
+    query: "DELETE FROM ds.orders WHERE order_date < '2020-01-01'",
+  });
+
+  assert.equal(methodSeen, "POST");
+  assert.match(urlSeen, /\/accounts\/42\/statement_executions$/);
+  assert.deepEqual(requestBody, {
+    query_execution: {
+      query: "DELETE FROM ds.orders WHERE order_date < '2020-01-01'",
+      run_with_liquid: false,
+    },
+  });
+});
+
+test("create_statement_execution passes GN's refusals through: missing scope and role", async () => {
+  const server = oauthServer();
+  globalThis.fetch = async () =>
+    jsonResponse(403, {
+      data: null,
+      errors: [
+        {
+          code: "insufficient_scope",
+          message: "This needs the 'Change tables in your BigQuery datasets' permission (run:sql_statements).",
+          required_scope: "run:sql_statements",
+          required_scope_label: "Change tables in your BigQuery datasets (insert, update, delete, create, drop)",
+          step_up_scope: "read:datasets run:sql_statements",
+        },
+      ],
+    });
+
+  const result = await server._registeredTools.create_statement_execution.handler({
+    account_id: "42",
+    query: "DROP TABLE ds.old",
+  });
+  const error = JSON.parse(result.content[0].text).error;
+
+  assert.equal(result.isError, true);
+  assert.equal(error.status_hint, "insufficient_scope");
+  assert.equal(error.errors[0].required_scope, "run:sql_statements");
+
+  globalThis.fetch = async () =>
+    jsonResponse(403, {
+      data: null,
+      errors: [{ code: "role_not_allowed", message: "Running DML or DDL needs the manager role or above", role: "contributor" }],
+    });
+  const refused = await server._registeredTools.create_statement_execution.handler({
+    account_id: "42",
+    query: "DROP TABLE ds.old",
+  });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /role_not_allowed/);
+});
+
+test("create_query_execution passes not_a_select through", async () => {
+  const server = buildServer();
+  globalThis.fetch = async () =>
+    jsonResponse(422, {
+      data: null,
+      errors: [{ code: "not_a_select", message: "Use create_statement_execution for DML and DDL", statement_type: "DELETE" }],
+    });
+
+  const result = await server._registeredTools.create_query_execution.handler({
+    account_id: "self",
+    query: "DELETE FROM ds.orders WHERE true",
+  });
+
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /not_a_select/);
+});
+
 test("platform_request maps POST body and nested dataset path", async () => {
   const server = buildServer();
   const tool = server._registeredTools.platform_request;
