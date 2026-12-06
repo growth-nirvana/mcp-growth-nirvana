@@ -4,7 +4,8 @@
 // MAX_RESULT_CHARS keeps the leading items of its largest array and says so in meta.truncated;
 // one with no array to cut, or a file too big to send, comes back as an error saying what to ask for.
 
-export const MAX_RESULT_CHARS = 100_000;
+// About 25,000 tokens of JSON: Claude Code's default MCP output limit.
+export const MAX_RESULT_CHARS = 75_000;
 // An image moved out of the JSON into an MCP image block: at most 3.75 MB raw (5 MB base64), the
 // largest image a Claude client accepts.
 export const MAX_IMAGE_BASE64_CHARS = 5_000_000;

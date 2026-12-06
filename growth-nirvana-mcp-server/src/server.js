@@ -178,7 +178,6 @@ const datasetContextPayload = z.object({
 });
 
 // Query results: rows returned when the caller doesn't say, and the most it may ask for.
-export const QUERY_ROW_LIMIT_DEFAULT = 200;
 export const QUERY_ROW_LIMIT_MAX = 5_000;
 // Platform requests: the response body GN keeps when the caller doesn't pass maxBytes (the
 // platform_request media default), and how long run_platform_request waits by default and at most,
@@ -377,10 +376,10 @@ function withDefaultMaxBytes(args) {
   return args.maxBytes === undefined ? { ...args, maxBytes: PLATFORM_MAX_BYTES_DEFAULT } : args;
 }
 
-// row_limit only matters when results are asked for; then 200 by default and at most 5,000.
+// row_limit: GN's default (1,000) when not given; a caller's value is capped at 5,000.
+// The result-size cap still shortens rows that don't fit.
 export function queryRowLimit(args) {
-  const wantsResults = args.includeResults === true || args.include === "results";
-  if (args.row_limit === undefined) return wantsResults ? QUERY_ROW_LIMIT_DEFAULT : undefined;
+  if (args.row_limit === undefined) return undefined;
   return Math.min(args.row_limit, QUERY_ROW_LIMIT_MAX);
 }
 

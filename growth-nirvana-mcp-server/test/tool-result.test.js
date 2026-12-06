@@ -7,7 +7,6 @@ import {
   toToolSuccess,
   queryRowLimit,
   PLATFORM_MAX_BYTES_DEFAULT,
-  QUERY_ROW_LIMIT_DEFAULT,
   QUERY_ROW_LIMIT_MAX,
 } from "../src/server.js";
 import { MAX_RESULT_CHARS, sizeHintFor, sizedToolResult } from "../src/tool-result.js";
@@ -99,9 +98,9 @@ test("size hints name the inputs the tool takes", () => {
   assert.match(sizeHintFor(z.object({ maxBytes: z.number() })), /maxBytes/);
 });
 
-test("get_query_execution asks for 200 rows by default and at most 5,000", async () => {
-  assert.equal(queryRowLimit({ includeResults: true }), QUERY_ROW_LIMIT_DEFAULT);
-  assert.equal(queryRowLimit({ include: "results" }), QUERY_ROW_LIMIT_DEFAULT);
+test("get_query_execution leaves the row limit to GN unless given, and asks for at most 5,000", async () => {
+  assert.equal(queryRowLimit({ includeResults: true }), undefined);
+  assert.equal(queryRowLimit({ include: "results" }), undefined);
   assert.equal(queryRowLimit({}), undefined);
   assert.equal(queryRowLimit({ includeResults: true, row_limit: 1_000 }), 1_000);
   assert.equal(queryRowLimit({ includeResults: true, row_limit: 50_000 }), QUERY_ROW_LIMIT_MAX);
@@ -113,7 +112,9 @@ test("get_query_execution asks for 200 rows by default and at most 5,000", async
     return jsonResponse(200, { data: { id: 1, run_state: "done" }, errors: [] });
   };
   await tool.handler({ account_id: "self", query_execution_id: 1, includeResults: true });
-  assert.match(urlSeen, /row_limit=200/);
+  assert.doesNotMatch(urlSeen, /row_limit/);
+  await tool.handler({ account_id: "self", query_execution_id: 1, includeResults: true, row_limit: 50_000 });
+  assert.match(urlSeen, /row_limit=5000/);
   await tool.handler({ account_id: "self", query_execution_id: 1 });
   assert.doesNotMatch(urlSeen, /row_limit/);
 });
