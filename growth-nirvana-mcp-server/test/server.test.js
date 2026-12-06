@@ -12,6 +12,12 @@ function jsonResponse(status, payload) {
   };
 }
 
+// A tool's payload: the one compact JSON text block it sends.
+function payloadOf(result) {
+  assert.equal(result.structuredContent, undefined);
+  return JSON.parse(result.content[0].text);
+}
+
 function buildServer() {
   return createServer({
     baseUrl: "https://example.com/api/v1/mcp",
@@ -94,7 +100,7 @@ test("search_datasets maps endpoint with dataset search params", async () => {
   assert.match(urlSeen, /q=core/);
   assert.match(urlSeen, /type=warehouse/);
   assert.match(urlSeen, /enabled=true/);
-  assert.equal(result.structuredContent.data[0].id, 7);
+  assert.equal(payloadOf(result).data[0].id, 7);
 });
 
 test("account-scoped tools default account_id to self", async () => {
@@ -190,8 +196,8 @@ test("search_transformation_models maps endpoint and preserves combined payload"
   assert.match(urlSeen, /q=orders/);
   assert.match(urlSeen, /dataset_id=9/);
   assert.equal(result.isError, undefined);
-  assert.equal(result.structuredContent.data[0].transformationModel.id, 10);
-  assert.equal(result.structuredContent.data[0].dataTransformation.id, 99);
+  assert.equal(payloadOf(result).data[0].transformationModel.id, 10);
+  assert.equal(payloadOf(result).data[0].dataTransformation.id, 99);
 });
 
 test("get_dataset_client_config returns parsed config object payload", async () => {
@@ -216,7 +222,7 @@ test("get_dataset_client_config returns parsed config object payload", async () 
   });
 
   assert.match(urlSeen, /\/accounts\/42\/datasets\/9\/client_dataset_config/);
-  assert.deepEqual(result.structuredContent.data.customTransformationsConfigParsed, {
+  assert.deepEqual(payloadOf(result).data.customTransformationsConfigParsed, {
     models: [{ name: "foo" }],
   });
 });
@@ -249,7 +255,7 @@ test("list_connectors maps connector filters", async () => {
   assert.match(urlSeen, /provider=fivetran/);
   assert.match(urlSeen, /q=shopify/);
   assert.match(urlSeen, /status=connected/);
-  assert.equal(result.structuredContent.data[0].id, "fivetran_123");
+  assert.equal(payloadOf(result).data[0].id, "fivetran_123");
 });
 
 test("list/get warehouse field tools map nested warehouse field endpoints", async () => {
@@ -358,6 +364,7 @@ test("platform_request maps POST body and nested dataset path", async () => {
     path: "/customers/123/googleAds:searchStream",
     connectorId: "hotglue_55",
     query: { pageSize: "100" },
+    maxBytes: 200_000,
   });
 });
 
@@ -478,7 +485,7 @@ test("get_platform_request maps poll endpoint", async () => {
   });
 
   assert.match(urlSeen, new RegExp(`/accounts/self/platform_requests/${id}$`));
-  assert.equal(result.structuredContent.data.status, "completed");
+  assert.equal(payloadOf(result).data.status, "completed");
 });
 
 test("run_platform_request POSTs then polls until terminal", async () => {
@@ -517,7 +524,7 @@ test("run_platform_request POSTs then polls until terminal", async () => {
   assert.equal(calls[0].method, "POST");
   assert.match(calls[0].url, /\/accounts\/self\/platform_request$/);
   assert.ok(calls.some((c) => c.method === "GET" && c.url.includes(`/platform_requests/${id}`)));
-  assert.equal(result.structuredContent.data.status, "completed");
+  assert.equal(payloadOf(result).data.status, "completed");
 });
 
 test("create_query_execution defaults run_with_liquid to false", async () => {
@@ -989,7 +996,7 @@ test("list_connectors accepts the aria provider", async () => {
   const result = await server._registeredTools.list_connectors.handler({ account_id: "42", provider: "aria" });
 
   assert.match(urlSeen, /provider=aria/);
-  assert.equal(result.structuredContent.data[0].id, "aria_7");
+  assert.equal(payloadOf(result).data[0].id, "aria_7");
 });
 
 test("run_connector_job sends an Aria run's accounts, streams, dates and transform_only", async () => {
@@ -1035,7 +1042,7 @@ test("aria_connector_command posts the command and its payload", async () => {
   assert.match(seen.url, /\/accounts\/42\/connector_commands\/aria$/);
   assert.equal(seen.body.command, "start_authorization");
   assert.equal(seen.body.payload.connection_id, "7");
-  assert.match(result.structuredContent.data.authorization_url, /\/authorize\//);
+  assert.match(payloadOf(result).data.authorization_url, /\/authorize\//);
 });
 
 test("aria_connector_command exposes every setup command and sends only the fields given", async () => {
@@ -1176,7 +1183,7 @@ test("hotglue_connector_command sets a schedule on the bare connection id", asyn
     command: "set_schedule",
     payload: { connection_id: "33", schedule_expression: "0 4,10,16,22 * * *", state: "ENABLED" },
   });
-  assert.equal(result.structuredContent.data.outcome, "updated");
+  assert.equal(payloadOf(result).data.outcome, "updated");
 });
 
 function oauthServer() {
@@ -1216,7 +1223,7 @@ test("list_my_accounts calls /me/accounts with the user's bearer token", async (
   assert.equal(headersSeen.Authorization, "Bearer oauth-token");
   assert.equal(headersSeen["X-MCP-Tool"], "list_my_accounts");
   assert.deepEqual(
-    result.structuredContent.data.map((row) => row.name),
+    payloadOf(result).data.map((row) => row.name),
     ["Alpha Client", "Bravo Client"],
   );
 });
@@ -1272,7 +1279,7 @@ test("results name the account they came from", async () => {
 
   const result = await server._registeredTools.list_datasets.handler({ account_id: "42" });
 
-  assert.deepEqual(result.structuredContent.account, { id: 42, name: "Café & Co" });
+  assert.deepEqual(payloadOf(result).account, { id: 42, name: "Café & Co" });
   assert.equal(JSON.parse(result.content[0].text).account.name, "Café & Co");
 });
 
