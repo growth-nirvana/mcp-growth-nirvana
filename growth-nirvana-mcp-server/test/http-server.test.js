@@ -133,3 +133,102 @@ test("initialize tells the client to ask which account when there are several", 
   assert.match(body.result.instructions, /get_guide\(topic\)/);
   assert.equal(body.result.serverInfo.version, "1.11.0");
 });
+
+function toolCall(name, args = {}) {
+  return { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } };
+}
+
+function railsJson(status, payload) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+test("a token GN rejects mid-session returns 401 invalid_token so the client signs in again", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = async () =>
+    railsJson(401, { data: null, errors: [{ code: "invalid_token", message: "The access token expired" }] });
+
+  const response = await handleWebRequest(
+    mcpRequest("/mcp", { authorization: "Bearer expired-token", body: toolCall("list_my_accounts") }),
+    buildConfig(),
+  );
+
+  assert.equal(response.status, 401);
+  const challenge = response.headers.get("www-authenticate");
+  assert.match(challenge, /^Bearer /);
+  assert.match(challenge, /error="invalid_token"/);
+  assert.match(
+    challenge,
+    /resource_metadata="https:\/\/mcp\.growthnirvana\.com\/\.well-known\/oauth-protected-resource\/mcp"/,
+  );
+});
+
+test("a revoked token is a 401 even when Rails sends no error code", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = async () => new Response("", { status: 401 });
+
+  const response = await handleWebRequest(
+    mcpRequest("/mcp", { authorization: "Bearer revoked-token", body: toolCall("list_my_accounts") }),
+    buildConfig(),
+  );
+
+  assert.equal(response.status, 401);
+  assert.match(response.headers.get("www-authenticate"), /error="invalid_token"/);
+});
+
+test("insufficient_scope stays a tool error with its next_step", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = async () =>
+    railsJson(403, {
+      data: null,
+      errors: [
+        {
+          code: "insufficient_scope",
+          message: "This sign-in can't run reports",
+          required_scope_label: "Run reports",
+        },
+      ],
+    });
+
+  const response = await handleWebRequest(
+    mcpRequest("/mcp", { authorization: "Bearer oauth-token", body: toolCall("list_my_accounts") }),
+    buildConfig(),
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("www-authenticate"), null);
+  const body = await response.json();
+  assert.equal(body.result.isError, true);
+  const error = JSON.parse(body.result.content[0].text).error;
+  assert.equal(error.status, 403);
+  assert.equal(error.code, "insufficient_scope");
+  assert.match(error.next_step, /reconnect Growth Nirvana and tick it on the consent screen/);
+});
+
+test("a successful tool call is unaffected by auth tracking", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = async () => railsJson(200, { data: [{ id: 1, name: "Acme", role: "owner" }], errors: [] });
+
+  const response = await handleWebRequest(
+    mcpRequest("/mcp", { authorization: "Bearer oauth-token", body: toolCall("list_my_accounts") }),
+    buildConfig(),
+  );
+
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.notEqual(body.result.isError, true);
+});

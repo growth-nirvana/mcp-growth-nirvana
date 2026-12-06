@@ -1,4 +1,33 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const RAW_BODY_MAX_CHARS = 500;
+
+// Fetch failures whose cause says the connection was never made, so the request never reached
+// Rails and resending it cannot write twice.
+const NOT_SENT_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+// One store per incoming MCP HTTP request (see trackAuthFailures). railsRequest records a GN 401
+// there so the HTTP layer can answer 401 + WWW-Authenticate and the client signs in again.
+const authFailureStore = new AsyncLocalStorage();
+
+export async function trackAuthFailures(fn) {
+  const state = { authFailure: null };
+  const result = await authFailureStore.run(state, fn);
+  return { result, authFailure: state.authFailure };
+}
+
+function recordAuthFailure(failure) {
+  const state = authFailureStore.getStore();
+  if (state && !state.authFailure) state.authFailure = failure;
+}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -56,8 +85,50 @@ function parseJsonSafe(text) {
   }
 }
 
-function shouldRetry(status) {
-  return RETRYABLE_STATUS.has(status);
+function hasIdempotencyKey(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const present = (value) => typeof value === "string" ? value.trim().length > 0 : value !== undefined && value !== null;
+  if (present(body.idempotencyKey) || present(body.idempotency_key)) return true;
+  // Tools nest it one level down, for example { reportRun: { idempotencyKey } }.
+  return Object.values(body).some(
+    (value) =>
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      (present(value.idempotencyKey) || present(value.idempotency_key)),
+  );
+}
+
+// GET, or a write Rails will deduplicate (it carries an idempotency key), can be resent after any
+// failure. Other writes are resent only when Rails surely did not process them: a 429, or a
+// connection that was never made.
+function isSafeToResend(method, body) {
+  return method === "GET" || hasIdempotencyKey(body);
+}
+
+function shouldRetryStatus(status, safeToResend) {
+  if (status === 429) return true;
+  return safeToResend && RETRYABLE_STATUS.has(status);
+}
+
+function shouldRetryNetworkError(error, safeToResend) {
+  if (error?.name === "AbortError") return false;
+  if (safeToResend) return true;
+  const code = error?.cause?.code || error?.code;
+  return NOT_SENT_ERROR_CODES.has(code);
+}
+
+function looksLikeHtml(text, contentType) {
+  if (/text\/html/i.test(String(contentType || ""))) return true;
+  return /^\s*<(!doctype\s+html|html[\s>]|head[\s>]|body[\s>])/i.test(String(text || ""));
+}
+
+// Error bodies go back to the model: never a whole HTML error page, and at most 500 characters.
+export function sanitizeRawBody(text, contentType) {
+  if (typeof text !== "string") return null;
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || looksLikeHtml(trimmed, contentType)) return null;
+  return trimmed.length > RAW_BODY_MAX_CHARS ? `${trimmed.slice(0, RAW_BODY_MAX_CHARS)}…` : trimmed;
 }
 
 const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.:-]{1,100}$/;
@@ -217,6 +288,7 @@ export async function railsRequest({
   backoffBaseMs = 200,
 }) {
   const url = buildUrl(baseUrl, path, params);
+  const safeToResend = isSafeToResend(method, requestBody);
   let attempt = 0;
 
   while (true) {
@@ -224,6 +296,8 @@ export async function railsRequest({
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
+    let response;
+    let text;
     try {
       const headers = buildAuthHeaders({ authMode, apiKey, oauthBearerToken, toolName });
       const hasBody = requestBody !== undefined;
@@ -231,53 +305,26 @@ export async function railsRequest({
         headers["Content-Type"] = "application/json";
       }
 
-      const response = await fetch(url, {
-        method,
-        headers,
-        body: hasBody ? JSON.stringify(requestBody) : undefined,
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeout);
-      const text = await response.text();
-      const parsedBody = parseJsonSafe(text);
-      const { code, message, errors } = parseRailsError(parsedBody);
-
-      if (!response.ok) {
-        const fallbackMessage =
-          typeof text === "string" && text.trim().length > 0
-            ? text.trim()
-            : "Request failed";
-        const effectiveMessage =
-          message && message !== "Request failed" ? message : fallbackMessage;
-
-        console.error(
-          `[growth-nirvana-mcp] url=${url} account_id=${accountId} status=${response.status} error_code=${code} error_message=${effectiveMessage}`,
-        );
-
-        if (shouldRetry(response.status) && attempt <= maxRetries) {
-          const backoffMs = backoffBaseMs * 2 ** (attempt - 1);
-          await sleep(backoffMs);
+      try {
+        response = await fetch(url, {
+          method,
+          headers,
+          body: hasBody ? JSON.stringify(requestBody) : undefined,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (shouldRetryNetworkError(error, safeToResend) && attempt <= maxRetries) {
+          console.error(
+            `[growth-nirvana-mcp] url=${url} account_id=${accountId} method=${method} connection_error=${error?.cause?.code || error?.code || error?.name} retrying`,
+          );
+          await sleep(backoffBaseMs * 2 ** (attempt - 1));
           continue;
         }
-
-        const err = new Error(effectiveMessage);
-        err.name = "RailsApiError";
-        err.status = response.status;
-        err.code = code;
-        err.errors = errors;
-        err.raw_body = text;
-        err.url = url;
-        throw err;
+        throw error;
       }
 
-      console.error(
-        `[growth-nirvana-mcp] url=${url} account_id=${accountId} status=${response.status} error_code=none error_message=none`,
-      );
-
-      return withResponseAccount(parsedBody, response);
+      text = await response.text();
     } catch (error) {
-      clearTimeout(timeout);
       if (error?.name === "AbortError") {
         const timeoutError = new Error(`Request timed out after ${timeoutMs}ms`);
         timeoutError.name = "RequestTimeoutError";
@@ -285,7 +332,52 @@ export async function railsRequest({
         throw timeoutError;
       }
       throw error;
+    } finally {
+      clearTimeout(timeout);
     }
+
+    const parsedBody = parseJsonSafe(text);
+    const { code, message, errors } = parseRailsError(parsedBody);
+
+    if (!response.ok) {
+      const contentType = response.headers?.get?.("content-type");
+      const rawBody = sanitizeRawBody(text, contentType);
+      const effectiveMessage =
+        message && message !== "Request failed"
+          ? message
+          : rawBody || `Request failed with status ${response.status}`;
+
+      console.error(
+        `[growth-nirvana-mcp] url=${url} account_id=${accountId} status=${response.status} error_code=${code} error_message=${effectiveMessage}`,
+      );
+
+      if (shouldRetryStatus(response.status, safeToResend) && attempt <= maxRetries) {
+        const backoffMs = backoffBaseMs * 2 ** (attempt - 1);
+        await sleep(backoffMs);
+        continue;
+      }
+
+      // GN refused the OAuth token itself (expired, revoked, unknown). A 403 (insufficient_scope
+      // and the like) is a valid token without the right, and stays a tool error.
+      if (authMode === "oauth" && response.status === 401) {
+        recordAuthFailure({ code, message: effectiveMessage });
+      }
+
+      const err = new Error(effectiveMessage);
+      err.name = "RailsApiError";
+      err.status = response.status;
+      err.code = code;
+      err.errors = errors;
+      err.raw_body = rawBody;
+      err.url = url;
+      throw err;
+    }
+
+    console.error(
+      `[growth-nirvana-mcp] url=${url} account_id=${accountId} status=${response.status} error_code=none error_message=none`,
+    );
+
+    return withResponseAccount(parsedBody, response);
   }
 }
 
@@ -346,7 +438,7 @@ export function toToolError(error) {
               message,
               next_step: nextStepFor(code, status),
               errors,
-              raw_body: error?.raw_body || null,
+              raw_body: sanitizeRawBody(error?.raw_body) ?? null,
             },
           },
           null,

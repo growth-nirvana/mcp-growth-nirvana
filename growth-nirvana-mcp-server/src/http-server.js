@@ -1,6 +1,7 @@
 import { createServer as createHttpServer } from "node:http";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { getConfig } from "./config.js";
+import { trackAuthFailures } from "./http.js";
 import { createServer as createMcpServer } from "./server.js";
 import {
   bearerTokenFromHeader,
@@ -91,12 +92,24 @@ export async function handleWebRequest(request, config = getConfig()) {
 
   try {
     await mcpServer.connect(transport);
-    return await transport.handleRequest(request, {
-      authInfo:
-        requestConfig.authMode === "oauth"
-          ? { token: requestConfig.oauthBearerToken }
-          : undefined,
-    });
+    // JSON responses (no SSE) mean every tool call has finished before handleRequest returns, so
+    // a GN 401 seen during the call can still become this response's status.
+    const { result: response, authFailure } = await trackAuthFailures(() =>
+      transport.handleRequest(request, {
+        authInfo:
+          requestConfig.authMode === "oauth"
+            ? { token: requestConfig.oauthBearerToken }
+            : undefined,
+      }),
+    );
+    if (authFailure && requestConfig.authMode === "oauth") {
+      console.error(
+        "[growth-nirvana-mcp] oauth_token_rejected",
+        JSON.stringify({ code: authFailure.code }),
+      );
+      return unauthorizedResponse(config, "invalid_token");
+    }
+    return response;
   } catch (error) {
     console.error("[growth-nirvana-mcp] streamable_http_error", error);
     return jsonResponse({ error: "internal_server_error" }, { status: 500 });
