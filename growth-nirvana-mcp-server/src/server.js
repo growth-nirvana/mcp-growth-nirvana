@@ -55,16 +55,43 @@ const reportSpecPayload = {
   overrides: jsonObject.optional(),
   lastEditedBy: z.enum(["assistant", "user", "agent", "system"]).optional(),
 };
-const reportReadAnnotations = {
+// MCP tool annotations. Every tool takes one of these (get_guide and suggest_dataset_context keep
+// their own read-only sets):
+// - readAnnotations: only reads; changes nothing in GN, BigQuery or a platform.
+// - writeAnnotations: adds or starts something (a record, a run) without deleting or overwriting.
+// - writeIdempotentAnnotations: a non-destructive write that changes nothing more when repeated.
+// - destructiveAnnotations: can delete, cancel, kill, replace or overwrite saved content or data,
+//   directly or through one of its commands or routes.
+// - destructiveIdempotentAnnotations: destructive, but repeating it with the same input changes
+//   nothing more (a cancel, a kill, a PUT, a PATCH to the same values).
+const readAnnotations = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: true,
 };
-const reportWriteAnnotations = {
+const writeAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: false,
+  openWorldHint: true,
+};
+const writeIdempotentAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true,
+};
+const destructiveAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: false,
+  openWorldHint: true,
+};
+const destructiveIdempotentAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: true,
   openWorldHint: true,
 };
 // The platforms GN's platform API knows today. GN's registry is the authority (an unknown key is
@@ -433,12 +460,7 @@ export function createServer(config) {
         page: z.number().int().positive().optional(),
         per_page: z.number().int().positive().optional(),
       }),
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
+      annotations: readAnnotations,
     },
     async (args, request) =>
       request("GET", "/me/accounts", { q: args.q, page: args.page, per_page: args.per_page }, undefined, "me"),
@@ -484,7 +506,7 @@ export function createServer(config) {
         .refine((args) => (args.ad_ids?.length ?? 0) > 0 || args.ad_account_id !== undefined, {
           message: "Pass ad_ids or ad_account_id",
         }),
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: readAnnotations,
     },
     async (args) => {
       try {
@@ -503,6 +525,7 @@ export function createServer(config) {
     "search_accounts",
     {
       title: "Search Accounts",
+      annotations: readAnnotations,
       description:
         "GET /accounts/search across all of Growth Nirvana. Master API key only; signed-in users get a 403 and should use list_my_accounts. Scope: read:accounts.",
       inputSchema: qRequired.extend({
@@ -528,12 +551,7 @@ export function createServer(config) {
         includeReporting: z.boolean().optional(),
         includeAdClientDatasets: z.boolean().optional(),
       }),
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -565,12 +583,7 @@ export function createServer(config) {
         q: z.string().min(1),
         ...contextPagingFields,
       }),
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -598,12 +611,7 @@ export function createServer(config) {
         includeSql: z.boolean().optional(),
         sqlModels: z.string().optional(),
       }),
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -661,12 +669,7 @@ export function createServer(config) {
         datasetId: z.union([z.string(), z.number()]),
         datasetContext: datasetContextPayload,
       }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
+      annotations: destructiveIdempotentAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -686,6 +689,7 @@ export function createServer(config) {
     "list_connectors",
     {
       title: "List Connectors",
+      annotations: readAnnotations,
       description:
         "GET /accounts/:account_id/connectors: Fivetran, Hotglue and Aria connectors. provider filters to one. Aria rows (id aria_{id}) carry an aria object: run status and step, last error, schedule, accounts, streams. Scope: read:connectors.",
       inputSchema: accountOptional.extend({
@@ -720,6 +724,7 @@ export function createServer(config) {
     "get_connector",
     {
       title: "Get Connector",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/connectors/:id. Scope: read:connectors. connector_id may be hotglue_{id}, fivetran_{id}, aria_{id}, or the bare numeric id (Hotglue is matched first; Aria needs its prefix).",
       inputSchema: accountOptional.extend({
         connector_id: z.union([z.string().min(1), z.number().int()]),
@@ -748,7 +753,7 @@ export function createServer(config) {
       inputSchema: accountOptional.extend({
         connector_id: z.union([z.string().min(1), z.number().int()]),
       }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -776,7 +781,7 @@ export function createServer(config) {
         field_map: jsonObject.optional(),
         fieldMap: jsonObject.optional(),
       }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveIdempotentAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -806,7 +811,7 @@ export function createServer(config) {
         connector_id: z.union([z.string().min(1), z.number().int()]),
         account_ids: z.union([z.string(), z.array(z.union([z.string(), z.number()]))]),
       }),
-      annotations: reportWriteAnnotations,
+      annotations: writeAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -831,7 +836,7 @@ export function createServer(config) {
       inputSchema: accountOptional.extend({
         connector_id: z.union([z.string().min(1), z.number().int()]),
       }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -857,7 +862,7 @@ export function createServer(config) {
         connector_id: z.union([z.string().min(1), z.number().int()]),
         snapshot_id: z.union([z.string().min(1), z.number().int()]),
       }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -886,7 +891,7 @@ export function createServer(config) {
         from: z.string().optional(),
         to: z.string().optional(),
       }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -934,7 +939,7 @@ export function createServer(config) {
         transform_only: z.boolean().optional(),
         transformOnly: z.boolean().optional(),
       }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -978,7 +983,7 @@ export function createServer(config) {
         externalJobId: z.string().min(1).optional(),
         reason: z.string().optional(),
       }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveIdempotentAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -1037,7 +1042,7 @@ export function createServer(config) {
         hotglue_connection_id: z.union([z.string().min(1), z.number().int()]).optional().describe("check_hotglue_sign_in / copy_hotglue_sign_in: hotglue_{id} or {id}."),
         account_ids: z.union([z.literal("all"), z.array(z.string())]).optional().describe("copy_hotglue_sign_in: \"all\" (default) or ad account ids."),
       }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -1080,7 +1085,7 @@ export function createServer(config) {
           .optional()
           .describe("approve_platform_accounts: platform account rows (ids from discover_platform_accounts) and what to do with each."),
       }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -1103,12 +1108,7 @@ export function createServer(config) {
       description:
         `POST platform_request (202 Accepted). Queues a policy-enforced live ad or analytics platform HTTP call (Google Ads, Meta, TikTok, Microsoft Ads, GA4, LinkedIn Ads, HubSpot, ChatGPT Ads, Snapchat Ads, LinkedIn Pages, Business Profile, Google Sheets, Search Console, Simpli.fi, El Toro, CallRail). Useful for checking report numbers (and warehouse numbers) against the platform API. ${PLATFORMS_NOTE} ${LINKEDIN_PLATFORM_NOTE} ${META_PLATFORM_NOTE} connectorId is hotglue_{id} or aria_{id} (an Aria connection; its sign-in lives on the Aria runner), or pass datasetId. Poll get_platform_request with platform_request_id. Check status_code and the vendor error in the body, not just the status. get_guide(\"platform_requests\"). Scope: read:connectors.`,
       inputSchema: accountOptional.extend(platformRequestFields),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
+      annotations: destructiveAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -1134,7 +1134,7 @@ export function createServer(config) {
         platform_request_id: z.string().uuid(),
         excludeBody: z.boolean().optional(),
       }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -1162,12 +1162,7 @@ export function createServer(config) {
         poll_interval_ms: z.number().int().positive().optional(),
         excludeBody: z.boolean().optional(),
       }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
+      annotations: destructiveAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -1198,6 +1193,7 @@ export function createServer(config) {
     "list_datasets",
     {
       title: "List Datasets",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/datasets. Scope: read:datasets.",
       inputSchema: accountOptional.extend({
         ...pagingFields,
@@ -1231,6 +1227,7 @@ export function createServer(config) {
     "search_datasets",
     {
       title: "Search Datasets",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/datasets/search. Scope: read:datasets.",
       inputSchema: accountOptional.extend({
         q: z.string().min(1),
@@ -1266,6 +1263,7 @@ export function createServer(config) {
     "get_dataset",
     {
       title: "Get Dataset",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/datasets/:id. Scope: read:datasets.",
       inputSchema: accountOptional.extend({
         dataset_id: z.union([z.string(), z.number()]),
@@ -1290,6 +1288,7 @@ export function createServer(config) {
     "list_warehouse_tables",
     {
       title: "List Warehouse Tables",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/warehouse_tables. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
         ...pagingFields,
@@ -1321,6 +1320,7 @@ export function createServer(config) {
     "search_warehouse_tables",
     {
       title: "Search Warehouse Tables",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/warehouse_tables/search. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
         q: z.string().min(1),
@@ -1347,6 +1347,7 @@ export function createServer(config) {
     "get_warehouse_table",
     {
       title: "Get Warehouse Table",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/warehouse_tables/:id. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
         warehouse_table_id: z.union([z.string(), z.number()]),
@@ -1371,6 +1372,7 @@ export function createServer(config) {
     "list_dataset_warehouse_tables",
     {
       title: "List Dataset Warehouse Tables",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/datasets/:dataset_id/warehouse_tables. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
         dataset_id: z.union([z.string(), z.number()]),
@@ -1403,6 +1405,7 @@ export function createServer(config) {
     "get_dataset_warehouse_table",
     {
       title: "Get Dataset Warehouse Table",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/datasets/:dataset_id/warehouse_tables/:id. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
         dataset_id: z.union([z.string(), z.number()]),
@@ -1428,6 +1431,7 @@ export function createServer(config) {
     "list_warehouse_fields",
     {
       title: "List Warehouse Fields",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/warehouse_fields. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
         ...pagingFields,
@@ -1459,6 +1463,7 @@ export function createServer(config) {
     "search_warehouse_fields",
     {
       title: "Search Warehouse Fields",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/warehouse_fields/search. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
         q: z.string().min(1),
@@ -1485,6 +1490,7 @@ export function createServer(config) {
     "get_warehouse_field",
     {
       title: "Get Warehouse Field",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/warehouse_fields/:id. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
         warehouse_field_id: z.union([z.string(), z.number()]),
@@ -1509,6 +1515,7 @@ export function createServer(config) {
     "list_dataset_warehouse_fields",
     {
       title: "List Dataset Warehouse Fields",
+      annotations: readAnnotations,
       description:
         "GET /accounts/:account_id/datasets/:dataset_id/warehouse_tables/:warehouse_table_id/warehouse_fields. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
@@ -1543,6 +1550,7 @@ export function createServer(config) {
     "get_dataset_warehouse_field",
     {
       title: "Get Dataset Warehouse Field",
+      annotations: readAnnotations,
       description:
         "GET /accounts/:account_id/datasets/:dataset_id/warehouse_tables/:warehouse_table_id/warehouse_fields/:id. Scope: read:warehouse_tables.",
       inputSchema: accountOptional.extend({
@@ -1570,6 +1578,7 @@ export function createServer(config) {
     "list_dataset_transformation_models",
     {
       title: "List Dataset Transformation Models",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/datasets/:dataset_id/transformation_models. Scope: read:transformation_models.",
       inputSchema: accountOptional.extend({
         dataset_id: z.union([z.string(), z.number()]),
@@ -1600,6 +1609,7 @@ export function createServer(config) {
     "get_dataset_transformation_model",
     {
       title: "Get Dataset Transformation Model",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/datasets/:dataset_id/transformation_models/:id. Scope: read:transformation_models.",
       inputSchema: accountOptional.extend({
         dataset_id: z.union([z.string(), z.number()]),
@@ -1624,6 +1634,7 @@ export function createServer(config) {
     "list_transformation_models",
     {
       title: "List Transformation Models",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/transformation_models. Scope: read:transformation_models.",
       inputSchema: accountOptional.extend({
         page: z.number().int().positive().optional(),
@@ -1655,6 +1666,7 @@ export function createServer(config) {
     "get_transformation_model",
     {
       title: "Get Transformation Model",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/transformation_models/:id. Scope: read:transformation_models.",
       inputSchema: accountOptional.extend({
         transformation_model_id: z.union([z.string(), z.number()]),
@@ -1678,6 +1690,7 @@ export function createServer(config) {
     "search_transformation_models",
     {
       title: "Search Transformation Models",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/transformation_models/search. Scope: read:transformation_models.",
       inputSchema: accountOptional.extend({
         q: z.string().min(1),
@@ -1711,6 +1724,7 @@ export function createServer(config) {
     "list_data_transformations",
     {
       title: "List Data Transformations",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/data_transformations. Scope: read:data_transformations.",
       inputSchema: accountOptional.extend({
         page: z.number().int().positive().optional(),
@@ -1744,6 +1758,7 @@ export function createServer(config) {
     "get_data_transformation",
     {
       title: "Get Data Transformation",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/data_transformations/:id. Scope: read:data_transformations.",
       inputSchema: accountOptional.extend({ data_transformation_id: z.union([z.string(), z.number()]) }),
     },
@@ -1765,6 +1780,7 @@ export function createServer(config) {
     "get_dataset_client_config",
     {
       title: "Get Dataset Client Config",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/datasets/:dataset_id/client_dataset_config. Scope: read:client_dataset_config.",
       inputSchema: accountOptional.extend({ dataset_id: z.union([z.string(), z.number()]) }),
     },
@@ -1786,8 +1802,9 @@ export function createServer(config) {
     "create_query_execution",
     {
       title: "Create Query Execution",
+      annotations: destructiveAnnotations,
       description:
-        "POST /accounts/:account_id/query_executions: run read-only analysis SQL on BigQuery. Reference tables as `<meta.bqDataset>.<table>` from get_dataset_context; never guess dataset or field names. Poll get_query_execution until run_state is done. Never send transformation or model SQL here (dry-run it with create_dry_run). get_guide(\"bundle_query\"). Scope: run:query_executions.",
+        "POST /accounts/:account_id/query_executions: run analysis SQL on BigQuery. GN runs the SQL as given (DML and DDL are not blocked), so send only SELECT queries. Reference tables as `<meta.bqDataset>.<table>` from get_dataset_context; never guess dataset or field names. Poll get_query_execution until run_state is done. Never send transformation or model SQL here (dry-run it with create_dry_run). get_guide(\"bundle_query\"). Scope: run:query_executions.",
       inputSchema: accountOptional.extend({
         query: z.string().min(1),
         saved_query_id: z.union([z.string(), z.number()]).optional(),
@@ -1818,6 +1835,7 @@ export function createServer(config) {
     "get_query_execution",
     {
       title: "Get Query Execution",
+      annotations: readAnnotations,
       description:
         "GET /accounts/:account_id/query_executions/:id. Poll until run_state is done; on errored read error_message, fix the SQL and run it again. includeResults: true with row_limit (for example 200) returns the rows; truncated: true means raise row_limit or aggregate more. Scope: run:query_executions.",
       inputSchema: accountOptional.extend({
@@ -1849,6 +1867,7 @@ export function createServer(config) {
     "cancel_query_execution",
     {
       title: "Cancel Query Execution",
+      annotations: destructiveIdempotentAnnotations,
       description: "PATCH /accounts/:account_id/query_executions/:id/cancel. Scope: run:query_executions.",
       inputSchema: accountOptional.extend({ query_execution_id: z.union([z.string(), z.number()]) }),
     },
@@ -1870,6 +1889,7 @@ export function createServer(config) {
     "create_dry_run",
     {
       title: "Create Dry Run",
+      annotations: readAnnotations,
       description:
         "POST /accounts/:account_id/dry_runs: validate SQL without running it. Dry-run every transformation before handing it off (context TransformationModel with dataset_id; run_with_liquid: true when it has Liquid), then poll get_dry_run. Leave run_with_dependencies off unless the user asks. get_guide(\"transform_authoring\"). Scope: run:dry_runs.",
       inputSchema: accountOptional.extend({
@@ -1912,6 +1932,7 @@ export function createServer(config) {
     "get_dry_run",
     {
       title: "Get Dry Run",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/dry_runs/:id. Scope: run:dry_runs.",
       inputSchema: accountOptional.extend({ dry_run_id: z.union([z.string(), z.number()]) }),
     },
@@ -1927,6 +1948,7 @@ export function createServer(config) {
     "install_all_paid_pro",
     {
       title: "Install All Paid Pro",
+      annotations: writeAnnotations,
       description: "POST /accounts/:account_id/packages/all_paid_pro/install. Scope: run:packages.",
       inputSchema: accountOptional.extend({
         connector_id: z.string().min(1),
@@ -1977,12 +1999,7 @@ export function createServer(config) {
         name_suffix: z.string().optional(),
         dataset_name: z.string().optional(),
       }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
+      annotations: writeIdempotentAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2007,6 +2024,7 @@ export function createServer(config) {
     "get_package_install",
     {
       title: "Get Package Install",
+      annotations: readAnnotations,
       description: "GET /accounts/:account_id/package_installs/:id. Scope: run:packages.",
       inputSchema: accountOptional.extend({ package_install_id: z.union([z.string(), z.number()]) }),
     },
@@ -2028,6 +2046,7 @@ export function createServer(config) {
     "create_dataset_bundle_export",
     {
       title: "Create Dataset Bundle Export",
+      annotations: writeAnnotations,
       description:
         "POST /accounts/:account_id/datasets/:dataset_id/bundle_exports. Rarely needed: get_dataset_context(includeSql: true) covers schema and SQL. Use it for raw Liquid templates (a compile_error) or the full client config. The downloadUrl expires in about 15 minutes. get_guide(\"dataset_export\"). Scope: run:dataset_bundle_exports.",
       inputSchema: accountOptional.extend({
@@ -2057,6 +2076,7 @@ export function createServer(config) {
     "get_dataset_bundle_export",
     {
       title: "Get Dataset Bundle Export",
+      annotations: readAnnotations,
       description:
         "GET /accounts/:account_id/datasets/:dataset_id/bundle_exports/:id. Scope: run:dataset_bundle_exports.",
       inputSchema: accountOptional.extend({
@@ -2088,7 +2108,7 @@ export function createServer(config) {
         page: z.number().int().positive().optional(),
         per_page: z.number().int().positive().optional(),
       }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2110,7 +2130,7 @@ export function createServer(config) {
       title: "Get Report Template",
       description: "GET /accounts/:account_id/report_templates/:id. Scope: read:report_templates.",
       inputSchema: accountOptional.extend({ report_template_id: idField }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2133,7 +2153,7 @@ export function createServer(config) {
       description:
         "POST /accounts/:account_id/report_templates. Scope: write:report_templates. Requires explicit user approval.",
       inputSchema: accountOptional.extend(reportTemplatePayload),
-      annotations: reportWriteAnnotations,
+      annotations: writeAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2153,7 +2173,7 @@ export function createServer(config) {
         report_template_id: idField,
         ...reportTemplatePayload,
       }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveIdempotentAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2180,7 +2200,7 @@ export function createServer(config) {
         page: z.number().int().positive().optional(),
         per_page: z.number().int().positive().optional(),
       }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2211,7 +2231,7 @@ export function createServer(config) {
         report_spec_id: idField,
         resolved: z.boolean().optional(),
       }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2234,7 +2254,7 @@ export function createServer(config) {
       description:
         "POST /accounts/:account_id/report_specs. Scope: write:report_specs. Requires explicit user approval.",
       inputSchema: accountOptional.extend(reportSpecPayload),
-      annotations: reportWriteAnnotations,
+      annotations: writeAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2254,7 +2274,7 @@ export function createServer(config) {
         report_spec_id: idField,
         ...reportSpecPayload,
       }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveIdempotentAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2280,7 +2300,7 @@ export function createServer(config) {
         report_spec_id: idField,
         idempotency_key: z.string().optional(),
       }),
-      annotations: reportWriteAnnotations,
+      annotations: writeAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2302,7 +2322,7 @@ export function createServer(config) {
       title: "Get Report Run",
       description: "GET /accounts/:account_id/report_runs/:id. Scope: read:report_runs.",
       inputSchema: accountOptional.extend({ report_run_id: idField }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2318,7 +2338,7 @@ export function createServer(config) {
       title: "Cancel Report Run",
       description: "PATCH /accounts/:account_id/report_runs/:id/cancel. Scope: run:reports.",
       inputSchema: accountOptional.extend({ report_run_id: idField }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveIdempotentAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2346,7 +2366,7 @@ export function createServer(config) {
         page: z.number().int().positive().optional(),
         per_page: z.number().int().positive().optional(),
       }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2376,7 +2396,7 @@ export function createServer(config) {
       title: "Get Published Report",
       description: "GET /accounts/:account_id/published_reports/:id. Scope: read:published_reports.",
       inputSchema: accountOptional.extend({ published_report_id: idField }),
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2398,7 +2418,7 @@ export function createServer(config) {
       title: "Get Brand Kit",
       description: "GET /accounts/:account_id/brand_kit. Scope: read:brand_kits.",
       inputSchema: accountOptional,
-      annotations: reportReadAnnotations,
+      annotations: readAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
@@ -2415,7 +2435,7 @@ export function createServer(config) {
       description:
         "PUT /accounts/:account_id/brand_kit. Scope: write:brand_kits. Send only brand tokens (colors, fonts, logo URL), not component code, HTML or scripts (refused). Confirm the colors with the user and get their yes first.",
       inputSchema: accountOptional.extend({ brandKit: jsonObject }),
-      annotations: reportWriteAnnotations,
+      annotations: destructiveIdempotentAnnotations,
     },
     async (args, request) => {
       const accountId = normalizeAccountId(args.account_id);
