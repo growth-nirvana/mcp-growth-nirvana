@@ -4,11 +4,13 @@
 //   { name, title, description, annotations, input: { zod fields }, request(args, accountId) }
 //
 // account_id is added to input for every tool; request returns { method, path, params?, body? }
-// for GN's MCP API. The result goes through the same result-size handling as every other tool.
+// for GN's MCP API. A tool that needs more than one call gives run(args, accountId, request)
+// instead, where request(route) sends one route and returns GN's body. The result goes through the same result-size handling as every other tool.
 // Most map to one aria_connector_command command (POST /accounts/:id/connector_commands/aria,
 // same scopes); runs map to the connector jobs routes (connectors/aria_{id}/jobs).
 import { z } from "zod";
 import {
+  destructiveAnnotations,
   destructiveIdempotentAnnotations,
   jsonObject,
   readAnnotations,
@@ -210,6 +212,66 @@ export const CONNECTION_TOOLS = [
       }),
   },
   {
+    name: "get_connection_schedule",
+    title: "Get connection schedule",
+    description: "A connection's sync schedule: cron, timezone and enabled, or null when it has none. Scope: read:aria_connections.",
+    annotations: readAnnotations,
+    input: { connection_id: connectionId },
+    request: (args, accountId) => ariaCommand(accountId, "get_schedule", { connection_id: bareId(args.connection_id) }),
+  },
+  {
+    name: "set_connection_schedule",
+    title: "Set connection schedule",
+    description:
+      "Set when a connection syncs: cron (and timezone, default UTC) sets it; enabled false or true alone turns the current schedule off or on; cron \"\" removes it. Scope: write:aria_connections.",
+    annotations: writeIdempotentAnnotations,
+    input: {
+      connection_id: connectionId,
+      cron: z.string().optional().describe("Cron expression, e.g. 0 6 * * *; \"\" removes the schedule."),
+      timezone: z.string().optional().describe("IANA time zone; default UTC, or the current one when only enabled is given."),
+      enabled: z.boolean().optional(),
+    },
+    run: async (args, accountId, request) => {
+      const connection_id = bareId(args.connection_id);
+      let { cron, timezone } = args;
+      if (cron === undefined) {
+        if (args.enabled === undefined) {
+          throw Object.assign(new Error("Give cron, or enabled to turn the current schedule on or off"), { code: "nothing_to_change" });
+        }
+        const current = await request(ariaCommand(accountId, "get_schedule", { connection_id }));
+        const schedule = current?.data?.schedule;
+        if (!schedule?.cron) {
+          throw Object.assign(new Error("This connection has no schedule; give cron to set one"), { code: "no_schedule" });
+        }
+        cron = schedule.cron;
+        timezone = timezone ?? schedule.timezone;
+      }
+      return request(ariaCommand(accountId, "set_schedule", { connection_id, cron, timezone, enabled: args.enabled }));
+    },
+  },
+  {
+    name: "set_run_after",
+    title: "Set run-after",
+    description:
+      "Make a dataset run after each sync of a connection that loaded rows (connection_id), or after each successful run of another dataset (run_after_dataset_id); connection_id null turns it off. Needs the manager role. Scope: write:aria_connections.",
+    annotations: writeIdempotentAnnotations,
+    input: {
+      dataset_id: z.union([z.string().regex(/^\d+$/), z.number().int().positive()]),
+      connection_id: connectionId.nullable().optional(),
+      run_after_dataset_id: z.union([z.string().regex(/^\d+$/), z.number().int().positive()]).optional(),
+      cron_expression: z.string().optional().describe("The dataset's own schedule too; \"\" removes it."),
+      enabled: z.boolean().optional(),
+    },
+    request: (args, accountId) =>
+      ariaCommand(accountId, "set_run_after", {
+        dataset_id: String(args.dataset_id),
+        connection_id: args.connection_id === undefined || args.connection_id === null ? args.connection_id : bareId(args.connection_id),
+        run_after_dataset_id: args.run_after_dataset_id === undefined ? undefined : String(args.run_after_dataset_id),
+        cron_expression: args.cron_expression,
+        enabled: args.enabled,
+      }),
+  },
+  {
     name: "run_connection",
     title: "Run a connection",
     description:
@@ -231,8 +293,8 @@ export const CONNECTION_TOOLS = [
     name: "backfill_connection",
     title: "Backfill a connection",
     description:
-      "Re-sync a date range now (start_date to end_date, default today), optionally for some accounts or streams. Runs in the background; check list_connection_runs. Scope: write:hotglue_connections.",
-    annotations: writeAnnotations,
+      "Re-sync a date range now (start_date to end_date, default today), optionally for some accounts or streams; the range's data is replaced and the bookmarks reset. Runs in the background; check list_connection_runs. Scope: write:hotglue_connections.",
+    annotations: destructiveAnnotations,
     input: {
       connection_id: connectionId,
       start_date: dateField,

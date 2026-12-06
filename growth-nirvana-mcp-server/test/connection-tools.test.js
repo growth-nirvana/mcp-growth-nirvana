@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "../src/server.js";
 import { CONNECTION_TOOLS } from "../src/connection-tools.js";
 import {
+  destructiveAnnotations,
   destructiveIdempotentAnnotations,
   readAnnotations,
   writeAnnotations,
@@ -57,7 +58,10 @@ const EXPECTED = {
   set_connection_streams: writeIdempotentAnnotations,
   update_connection_settings: writeIdempotentAnnotations,
   run_connection: writeAnnotations,
-  backfill_connection: writeAnnotations,
+  backfill_connection: destructiveAnnotations,
+  get_connection_schedule: readAnnotations,
+  set_connection_schedule: writeIdempotentAnnotations,
+  set_run_after: writeIdempotentAnnotations,
   restore_connection: writeIdempotentAnnotations,
   revert_connection: writeIdempotentAnnotations,
   delete_connection: destructiveIdempotentAnnotations,
@@ -168,6 +172,22 @@ test("write tools map to their aria commands and payloads", async () => {
     ["restore_connection", { connection_id: "aria_7" }, "restore_connection", { connection_id: "7" }],
     ["revert_connection", { connection_id: "aria_7", version_id: 31 }, "revert_connection", { connection_id: "7", version_id: "31" }],
     ["delete_connection", { connection_id: "aria_7" }, "delete_connection", { connection_id: "7" }],
+    ["get_connection_schedule", { connection_id: "aria_7" }, "get_schedule", { connection_id: "7" }],
+    [
+      "set_connection_schedule",
+      { connection_id: 7, cron: "0 6 * * *", timezone: "America/Chicago" },
+      "set_schedule",
+      { connection_id: "7", cron: "0 6 * * *", timezone: "America/Chicago" },
+    ],
+    ["set_connection_schedule", { connection_id: 7, cron: "" }, "set_schedule", { connection_id: "7", cron: "" }],
+    [
+      "set_run_after",
+      { dataset_id: 12, connection_id: "aria_7", cron_expression: "", enabled: true },
+      "set_run_after",
+      { dataset_id: "12", connection_id: "7", cron_expression: "", enabled: true },
+    ],
+    ["set_run_after", { dataset_id: "12", connection_id: null }, "set_run_after", { dataset_id: "12", connection_id: null }],
+    ["set_run_after", { dataset_id: 12, run_after_dataset_id: 13 }, "set_run_after", { dataset_id: "12", run_after_dataset_id: "13" }],
   ]) {
     const seen = await call(name, { account_id: "42", ...args });
     assert.equal(seen.method, "POST", name);
@@ -195,4 +215,41 @@ test("cancel_run stops the connection's running sync", async () => {
   const seen = await call("cancel_run", { account_id: "42", connection_id: "aria_7" });
   assert.equal(seen.method, "POST");
   assert.equal(seen.url.pathname, "/api/v1/mcp/accounts/42/connectors/aria_7/jobs/kill");
+});
+
+test("set_connection_schedule with enabled alone keeps the current cron and timezone", async () => {
+  const tool = buildServer()._registeredTools.set_connection_schedule;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    seen.push(body);
+    if (body.command === "get_schedule") {
+      return jsonResponse(200, { data: { connector_id: "aria_7", schedule: { cron: "0 6 * * *", timezone: "Europe/London", enabled: true } }, errors: [] });
+    }
+    return jsonResponse(202, { data: { status: "saving" }, errors: [] });
+  };
+  const result = await tool.handler({ account_id: "42", connection_id: "aria_7", enabled: false });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(seen, [
+    { command: "get_schedule", payload: { connection_id: "7" } },
+    { command: "set_schedule", payload: { connection_id: "7", cron: "0 6 * * *", timezone: "Europe/London", enabled: false } },
+  ]);
+});
+
+test("set_connection_schedule refuses enabled alone when there is no schedule, and an empty call", async () => {
+  const tool = buildServer()._registeredTools.set_connection_schedule;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push(JSON.parse(init.body).command);
+    return jsonResponse(200, { data: { connector_id: "aria_7", schedule: null }, errors: [] });
+  };
+  const none = await tool.handler({ account_id: "42", connection_id: 7, enabled: true });
+  assert.equal(none.isError, true);
+  assert.match(none.content[0].text, /no_schedule/);
+  assert.deepEqual(seen, ["get_schedule"]);
+
+  const empty = await tool.handler({ account_id: "42", connection_id: 7 });
+  assert.equal(empty.isError, true);
+  assert.match(empty.content[0].text, /nothing_to_change/);
+  assert.deepEqual(seen, ["get_schedule"]);
 });

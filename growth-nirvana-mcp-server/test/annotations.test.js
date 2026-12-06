@@ -57,6 +57,7 @@ const DESTRUCTIVE_TOOLS = [
   "run_connector_job",
   "delete_connection",
   "cancel_run",
+  "backfill_connection",
 ];
 
 test("tools that can delete, cancel, kill or overwrite are marked destructive", () => {
@@ -87,6 +88,8 @@ test("no tool that writes is marked read-only", () => {
     "backfill_connection",
     "restore_connection",
     "revert_connection",
+    "set_connection_schedule",
+    "set_run_after",
   ];
   const tools = buildServer()._registeredTools;
   for (const name of writes) {
@@ -111,6 +114,7 @@ test("read tools are read-only", () => {
     "list_connection_runs",
     "list_connection_sources",
     "get_connection_history",
+    "get_connection_schedule",
   ]) {
     assert.equal(tools[name].annotations.readOnlyHint, true, `${name}: readOnlyHint`);
     assert.equal(tools[name].annotations.destructiveHint, false, `${name}: destructiveHint`);

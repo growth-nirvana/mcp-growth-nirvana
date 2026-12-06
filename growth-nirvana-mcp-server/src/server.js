@@ -348,8 +348,8 @@ export function registerSpecTools(server, config, specs) {
       },
       async (args, request) => {
         const accountId = normalizeAccountId(args.account_id);
-        const route = spec.request(args, accountId);
-        return request(route.method, route.path, route.params ?? {}, route.body, accountId);
+        const send = (route) => request(route.method, route.path, route.params ?? {}, route.body, accountId);
+        return spec.run ? spec.run(args, accountId, send) : send(spec.request(args, accountId));
       },
     );
   }

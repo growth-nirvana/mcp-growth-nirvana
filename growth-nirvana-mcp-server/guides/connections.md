@@ -26,7 +26,7 @@ The setup steps, settings and every table and column of each source: https://doc
 2. `create_connection(source_name, name, start_date, config)` -> `connector_id` `aria_{id}` and `next_step`.
 3. `start_sign_in(connection_id, kind)` by the source's `sign_in`: `oauth` (an `authorization_url` the user opens or sends to whoever holds the login; no GN login needed, valid 7 days, shown once), `credential` (a one-time `credentials_url` to type the login), `inbox` (the address to send report emails to). Google Sheets: share each sheet with `share_with_email`.
 4. `set_connection_accounts(connection_id, accounts: "all" | [ids], exclude?)`, `set_connection_streams(connection_id, streams | all_streams: true)`, `update_connection_settings(connection_id, name?, start_date?, config?)` (only the keys given change; `null` removes one).
-5. Schedule and run-after (no separate tool yet): `aria_connector_command` `set_schedule` (`cron`, `timezone`, `enabled`) and `set_run_after` (`dataset_id`, `connection_id` or `null`; or `run_after_dataset_id`).
+5. `set_connection_schedule(connection_id, cron, timezone?)` (`enabled` alone turns the current schedule off or on; `cron: ""` removes it; `get_connection_schedule` reads it) and `set_run_after(dataset_id, connection_id | null)`: the dataset runs after each sync that loaded rows. Or `run_after_dataset_id` instead of `connection_id`: its own models run after each successful run of that dataset.
 
 ### New connection or sign in again?
 
@@ -45,7 +45,7 @@ The setup steps, settings and every table and column of each source: https://doc
 - `aria_not_enabled`: Aria connections aren't turned on for the account; the user asks Growth Nirvana.
 - `insufficient_scope`: the sign-in didn't tick `write:aria_connections`; reconnect Growth Nirvana and tick "Add and set up data connections, and make their sign-in links".
 
-Scopes: `read:aria_connections` (get_connection, list_connection_sources, get_connection_history), `write:aria_connections` (the other connection changes), `read:connectors` (list_connections, list_connection_runs), `write:hotglue_connections` (run_connection, backfill_connection, cancel_run). GN support only: `check_hotglue_sign_in` / `copy_hotglue_sign_in` (`aria_connector_command`, `write:aria_hotglue_sign_in_copy`).
+Scopes: `read:aria_connections` (get_connection, list_connection_sources, get_connection_history, get_connection_schedule), `write:aria_connections` (the other connection changes), `read:connectors` (list_connections, list_connection_runs), `write:hotglue_connections` (run_connection, backfill_connection, cancel_run). GN support only: `check_hotglue_sign_in` / `copy_hotglue_sign_in` (`aria_connector_command`, `write:aria_hotglue_sign_in_copy`).
 
 After a new connection syncs, a reporting dataset can be added with `install_all_paid_pro` (ad platforms) or `create_dataset` (a plain dataset).
 
@@ -58,7 +58,7 @@ After a new connection syncs, a reporting dataset can be added with `install_all
 
 ## Run, watch and stop syncs
 
-- Aria: `run_connection(connection_id, accounts?, streams?, transform_only?)`; `backfill_connection(connection_id, start_date, end_date?, accounts?, streams?)` re-syncs that range; `list_connection_runs(connection_id)`: newest first, with status, times, errors, rows; `cancel_run(connection_id)` only with the user's yes.
+- Aria: `run_connection(connection_id, accounts?, streams?, transform_only?)`; `backfill_connection(connection_id, start_date, end_date?, accounts?, streams?)` re-syncs that range, replacing its data (only with the user's yes); `list_connection_runs(connection_id)`: newest first, with status, times, errors, rows; `cancel_run(connection_id)` only with the user's yes.
 - Hotglue: `run_connector_job(account_id, connector_id, ...)` (optional overrides for this run only: start/end dates, selected tables), `list_connector_jobs`, `kill_connector_job` (only with the user's yes). Scope `write:hotglue_connections`.
 - `hotglue_connector_command`: `get_schedule` / `set_schedule` (UTC cron), `trigger_sync`, `start_authorization` (TikTok, Microsoft Ads), Google Ads account scouting and approvals.
 
