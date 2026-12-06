@@ -67,7 +67,8 @@ async function metaRequest(request, ctx, path, { query, maxBytes } = {}) {
   const done = await pollPlatformRequestUntilTerminal(request, {
     accountId: ctx.accountId,
     platformRequestId,
-    maxWaitMs: ctx.maxWaitMs,
+    // Every wait comes out of one budget, so the whole tool call ends inside the client's 240 s limit.
+    maxWaitMs: Math.max(1, Math.min(ctx.maxWaitMs, ctx.deadline - Date.now())),
     pollIntervalMs: ctx.pollIntervalMs,
   });
   const data = done?.data || {};
@@ -192,12 +193,16 @@ export function normalizeAdAccountId(value) {
   return String(value).trim().replace(/^act_/i, "");
 }
 
+// The whole get_ad_creative_media call, all platform requests together.
+const MEDIA_TIME_BUDGET_MS = 180_000;
+
 // Returns an MCP tool result: per ad, a JSON text block followed by its image block.
 export async function getAdCreativeMedia(request, args, { accountId, maxWaitMs = 60_000, pollIntervalMs = 500 } = {}) {
   const ctx = {
     accountId,
     connectorId: String(args.connector_id),
     maxWaitMs,
+    deadline: Date.now() + MEDIA_TIME_BUDGET_MS,
     pollIntervalMs,
     includeVideoSource: args.include_video_source === true,
     imageBytes: 0,

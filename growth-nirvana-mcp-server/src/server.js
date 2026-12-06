@@ -6,6 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { getConfig } from "./config.js";
 import { railsGet, railsPatch, railsPost, railsPut, toToolError } from "./http.js";
+import { sizeHintFor, sizedToolResult } from "./tool-result.js";
 import {
   platformRequestBody,
   platformRequestPostPath,
@@ -176,7 +177,16 @@ const datasetContextPayload = z.object({
   lastEditedBy: z.enum(["assistant", "user", "system"]).optional(),
 });
 
-function toToolSuccess(body) {
+// Query results: rows returned when the caller doesn't say, and the most it may ask for.
+export const QUERY_ROW_LIMIT_MAX = 5_000;
+// Platform requests: the response body GN keeps when the caller doesn't pass maxBytes (the
+// platform_request media default), and how long run_platform_request waits by default and at most,
+// inside the 240 s a tool call may take.
+export const PLATFORM_MAX_BYTES_DEFAULT = 200_000;
+export const PLATFORM_WAIT_MS_DEFAULT = 50_000;
+export const PLATFORM_WAIT_MS_MAX = 200_000;
+
+export function toToolSuccess(body, { hint } = {}) {
   const payload = {};
   // Every account-scoped result names the client account it came from (from Rails' response
   // headers, which are set only after access to that account was granted).
@@ -184,10 +194,8 @@ function toToolSuccess(body) {
   payload.data = body?.data ?? null;
   payload.errors = Array.isArray(body?.errors) ? body.errors : [];
   if (body?.meta !== undefined) payload.meta = body.meta;
-  return {
-    structuredContent: payload,
-    content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
-  };
+  // Sent once, as compact JSON text; shortened (meta.truncated) or refused when too large.
+  return sizedToolResult(payload, { hint });
 }
 
 // The same in both auth modes: the caller names the account, or gets "self". With OAuth, Rails
@@ -198,7 +206,7 @@ export function normalizeAccountId(value) {
   return String(value);
 }
 
-export const SERVER_VERSION = "1.11.0";
+export const SERVER_VERSION = "1.12.0";
 const SERVER_INSTRUCTIONS = [
   "Growth Nirvana (GN) turns each client account's ad, analytics and CRM data into BigQuery datasets. Use these tools to find a client's data, query it, check it against the platforms' live APIs, connect sources, write SQL models and build reports.",
   "Accounts: one sign-in can cover several client accounts. Unless the user named the account, call list_my_accounts; if it returns more than one and the user hasn't said which, ask them; never guess. Pass that account's id as account_id on every call. Each result has an `account` {id, name}: say which client the data came from, and don't mix clients in one answer unless the user asked to compare them.",
@@ -347,6 +355,7 @@ async function doRequest(method, path, params, body, accountId) {
 }
 
 function registerTool(server, config, name, meta, handler) {
+  const hint = sizeHintFor(meta?.inputSchema);
   server.registerTool(name, meta, async (args) => {
     try {
       const requestConfig = { ...config, toolName: name };
@@ -356,11 +365,22 @@ function registerTool(server, config, name, meta, handler) {
           doRequest.call(requestConfig, method, path, params, reqBody, accountId),
         config,
       );
-      return toToolSuccess(body);
+      return toToolSuccess(body, { hint });
     } catch (error) {
       return toToolError(error);
     }
   });
+}
+
+function withDefaultMaxBytes(args) {
+  return args.maxBytes === undefined ? { ...args, maxBytes: PLATFORM_MAX_BYTES_DEFAULT } : args;
+}
+
+// row_limit: GN's default (1,000) when not given; a caller's value is capped at 5,000.
+// The result-size cap still shortens rows that don't fit.
+export function queryRowLimit(args) {
+  if (args.row_limit === undefined) return undefined;
+  return Math.min(args.row_limit, QUERY_ROW_LIMIT_MAX);
 }
 
 function boundRequest(config, name) {
@@ -1116,7 +1136,7 @@ export function createServer(config) {
         "POST",
         platformRequestPostPath(accountId, args),
         {},
-        platformRequestBody(args),
+        platformRequestBody(withDefaultMaxBytes(args)),
         accountId,
       );
     },
@@ -1170,7 +1190,7 @@ export function createServer(config) {
         "POST",
         platformRequestPostPath(accountId, args),
         {},
-        platformRequestBody(args),
+        platformRequestBody(withDefaultMaxBytes(args)),
         accountId,
       );
       const platformRequestId = queued?.data?.platform_request_id;
@@ -1180,7 +1200,7 @@ export function createServer(config) {
       return pollPlatformRequestUntilTerminal(request, {
         accountId,
         platformRequestId,
-        maxWaitMs: args.max_wait_ms ?? 120_000,
+        maxWaitMs: Math.min(args.max_wait_ms ?? PLATFORM_WAIT_MS_DEFAULT, PLATFORM_WAIT_MS_MAX),
         pollIntervalMs: args.poll_interval_ms ?? 1_000,
         excludeBody: args.excludeBody ?? false,
       });
@@ -1853,7 +1873,7 @@ export function createServer(config) {
         {
           include: args.include,
           includeResults: args.includeResults,
-          row_limit: args.row_limit,
+          row_limit: queryRowLimit(args),
         },
         undefined,
         accountId,
