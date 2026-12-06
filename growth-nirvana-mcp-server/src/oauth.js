@@ -20,6 +20,8 @@ export const MCP_SCOPES = [
   "run:query_executions",
   "run:sql_statements",
   "write:transformation_models",
+  "read:activity",
+  "write:accounts",
   "run:dry_runs",
   "run:data_transformation_executions",
   "run:packages",

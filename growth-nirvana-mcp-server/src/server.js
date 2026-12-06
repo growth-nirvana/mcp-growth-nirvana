@@ -36,6 +36,7 @@ import {
 import { CONNECTION_TOOLS } from "./connection-tools.js";
 import { PACKAGE_TOOLS } from "./package-tools.js";
 import { TRANSFORMATION_TOOLS } from "./transformation-tools.js";
+import { RESTORE_TOOLS } from "./restore-tools.js";
 
 export { normalizeAccountId };
 
@@ -175,7 +176,7 @@ const SERVER_INSTRUCTIONS = [
   "Which tool: find data with search_dataset_contexts (or browse_dataset_contexts), then get_dataset_context(datasetId, includeSql: true). Numbers: create_query_execution, then poll get_query_execution until run_state is done. Live platform data, or checking a number against the source: run_platform_request with a connectorId from list_connectors / get_connector. Meta ad creatives as images you can see: get_ad_creative_media. Connect a source to BigQuery (Google Ads, Meta Ads, GA4, LinkedIn Ads, TikTok Ads, Microsoft Ads, Google Business Profile, HubSpot, Google Sheets, PostgreSQL), or sign an existing connection in again: aria_connector_command; client users can do this themselves for their own account (no GN support needed), and get a sign-in link to open or send on. Connector accounts and syncs: add_connector_accounts, run_connector_job, list_connector_jobs. SQL models: create_dry_run / get_dry_run. Saved reports: list_report_templates, report specs, get_brand_kit.",
   "Workflow: discover, then context, then query, then report. Always load get_dataset_context with includeSql: true before writing SQL; put meta.bqDataset in table names; read and apply every caveat. Spend is _cost in combined_report and combined_report_ff, and cost in pacing_report; combined_report_ff renames Facebook to Meta, Microsoft to Bing and Twitter to X. Give the dataset, table and date range with every number.",
   "Hard rules: never guess ids, dataset names or field names. Dry-run every transformation before handing it off, and never execute one. Anything that changes something (connector accounts, syncs and kills, report templates, specs and runs, dataset context, brand kit) needs the user's explicit yes first. Never print credentials or connector config values beyond the account list. Never put a secret in aria_connector_command config; use request_credentials. Never hard-code report dates.",
-  "Guides: call get_guide(topic) before the work it covers: discover, bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. get_guide(\"index\", account_id) lists them all plus the client account's own guides; read those before working on that client.",
+  "Guides: call get_guide(topic) before the work it covers: discover, bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), undo (before reverting or restoring anything), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. get_guide(\"index\", account_id) lists them all plus the client account's own guides; read those before working on that client.",
   "An insufficient_scope error means this sign-in is read-only for that action: tell the user which permission is needed and that they can reconnect Growth Nirvana and tick it on the consent screen. Each source's setup steps, settings, tables and columns: https://docs.growthnirvana.com (https://docs.growthnirvana.com/api/connectors/<slug>.json for one source as JSON).",
 ].join(" ");
 
@@ -477,7 +478,7 @@ export function createServer(config) {
     {
       title: "Get Guide",
       description:
-        "How to do a kind of Growth Nirvana work well: the steps, rules and SQL or API examples. Call it before the work: discover (find a dataset), bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. topic \"index\" lists every topic; with account_id it also lists that client account's own guides (for example its connector map or report definitions), which get_guide serves only with that account_id.",
+        "How to do a kind of Growth Nirvana work well: the steps, rules and SQL or API examples. Call it before the work: discover (find a dataset), bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), undo (before reverting or restoring anything), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. topic \"index\" lists every topic; with account_id it also lists that client account's own guides (for example its connector map or report definitions), which get_guide serves only with that account_id.",
       inputSchema: z.object({
         topic: z.string().min(1).describe('A topic from get_guide("index"), for example discover, bundle_query, meta_creatives.'),
         account_id: accountField.optional(),
@@ -1012,6 +1013,7 @@ export function createServer(config) {
   registerSpecTools(server, config, CONNECTION_TOOLS);
   registerSpecTools(server, config, PACKAGE_TOOLS);
   registerSpecTools(server, config, TRANSFORMATION_TOOLS);
+  registerSpecTools(server, config, RESTORE_TOOLS);
 
   registerTool(
     server,
@@ -1204,9 +1206,10 @@ export function createServer(config) {
     {
       title: "List Datasets",
       annotations: readAnnotations,
-      description: "GET /accounts/:account_id/datasets. Scope: read:datasets.",
+      description: "GET /accounts/:account_id/datasets. deleted: true lists deleted datasets (restore_dataset brings one back). Scope: read:datasets.",
       inputSchema: accountOptional.extend({
         ...pagingFields,
+        deleted: z.boolean().optional(),
         type: z.string().optional(),
         enabled: z.union([z.boolean(), z.string()]).optional(),
         include: datasetInclude,
@@ -1224,6 +1227,7 @@ export function createServer(config) {
           type: args.type,
           enabled: args.enabled,
           include: args.include,
+          deleted: args.deleted ? "true" : undefined,
         },
         undefined,
         accountId,
@@ -2236,10 +2240,11 @@ export function createServer(config) {
     "list_report_specs",
     {
       title: "List Report Specs",
-      description: "GET /accounts/:account_id/report_specs. Scope: read:report_specs.",
+      description: "GET /accounts/:account_id/report_specs. deleted: true lists deleted specs (restore_report_spec brings one back). Scope: read:report_specs.",
       inputSchema: accountOptional.extend({
         dataset_id: idField.optional(),
         resolved: z.boolean().optional(),
+        deleted: z.boolean().optional(),
         page: z.number().int().positive().optional(),
         per_page: z.number().int().positive().optional(),
       }),
@@ -2253,6 +2258,7 @@ export function createServer(config) {
         {
           dataset_id: args.dataset_id,
           resolved: args.resolved,
+          deleted: args.deleted ? "true" : undefined,
           page: args.page,
           per_page: args.per_page,
         },

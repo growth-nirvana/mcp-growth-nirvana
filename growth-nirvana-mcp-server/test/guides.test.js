@@ -17,6 +17,7 @@ const EXPECTED_TOPICS = [
   "report_workflow",
   "scd_to_merge",
   "transform_authoring",
+  "undo",
 ];
 
 function jsonResponse(status, payload, headers = {}) {
