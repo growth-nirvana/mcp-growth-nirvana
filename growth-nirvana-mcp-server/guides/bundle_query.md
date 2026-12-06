@@ -29,7 +29,7 @@ create_query_execution(account_id, query: "<SQL>")                     -> query_
 get_query_execution(account_id, query_execution_id, includeResults: true, row_limit: 200)
 ```
 
-Poll `get_query_execution` until `run_state` is `done`. On `errored`, read `error_message`, fix the SQL and run it again. Reference tables as `` `<bqDataset>.<table>` ``. Use `SAFE_DIVIDE` and `NULLIF(x, 0)` for every ratio, and `'YYYY-MM-DD'` dates. Query only; never run DML or transformation SQL here.
+Poll `get_query_execution` until `run_state` is `done`. On `errored`, read `error_message`, fix the SQL and run it again. Reference tables as `` `<bqDataset>.<table>` ``. Use `SAFE_DIVIDE` and `NULLIF(x, 0)` for every ratio, and `'YYYY-MM-DD'` dates. One SELECT per call: GN dry-runs the SQL and refuses anything else (`not_a_select`). Changing tables (INSERT, UPDATE, DELETE, MERGE, CREATE, DROP) is `create_statement_execution`, only when the user asks for it; never run transformation SQL here.
 
 ## Templates
 
@@ -142,6 +142,7 @@ WHERE table_name = 'combined_report' ORDER BY ordinal_position
 | MQL/SAL/SQL not found | They exist only in `combined_report_ff`. |
 | Dataset not found | Use the full `meta.bqDataset`, not the alias. |
 | `truncated: true` | Raise `row_limit` (500, 1000) or aggregate more. |
+| `not_a_select` | Send one SELECT (no DECLARE or scripts). To change tables, ask the user, then use `create_statement_execution`. |
 | NULL CPA / CTR | Zero denominators; that's `SAFE_DIVIDE` working. Say so. |
 | A platform with zero rows | The client isn't running it or it hasn't synced. Note it; it isn't an error. |
 

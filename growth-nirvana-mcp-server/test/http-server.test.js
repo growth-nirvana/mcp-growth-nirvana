@@ -70,6 +70,7 @@ test("protected resource metadata is served from both well-known paths", async (
     assert.deepEqual(body.authorization_servers, ["https://app.growthnirvana.com"]);
     assert.ok(body.scopes_supported.includes("read:datasets"));
     assert.ok(body.scopes_supported.includes("run:query_executions"));
+    assert.ok(body.scopes_supported.includes("run:sql_statements"));
     assert.ok(body.scopes_supported.includes("read:report_specs"));
     assert.ok(body.scopes_supported.includes("write:report_templates"));
     assert.ok(body.scopes_supported.includes("run:reports"));
@@ -131,7 +132,7 @@ test("initialize tells the client to ask which account when there are several", 
   assert.match(body.result.instructions, /ask them; never guess/);
   assert.match(body.result.instructions, /docs\.growthnirvana\.com/);
   assert.match(body.result.instructions, /get_guide\(topic\)/);
-  assert.equal(body.result.serverInfo.version, "1.12.0");
+  assert.equal(body.result.serverInfo.version, "1.13.0");
 });
 
 function toolCall(name, args = {}) {

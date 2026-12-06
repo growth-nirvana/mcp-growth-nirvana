@@ -53,7 +53,7 @@ const DESTRUCTIVE_TOOLS = [
   "restore_connector_linked_source",
   "platform_request",
   "run_platform_request",
-  "create_query_execution",
+  "create_statement_execution",
   "run_connector_job",
 ];
 
@@ -92,10 +92,33 @@ test("read tools are read-only", () => {
     "list_connector_jobs",
     "get_platform_request",
     "get_query_execution",
+    "create_query_execution",
     "create_dry_run",
     "get_brand_kit",
   ]) {
     assert.equal(tools[name].annotations.readOnlyHint, true, `${name}: readOnlyHint`);
     assert.equal(tools[name].annotations.destructiveHint, false, `${name}: destructiveHint`);
   }
+});
+
+test("create_statement_execution is the one SQL tool that changes tables", () => {
+  const tools = buildServer()._registeredTools;
+  const statement = tools.create_statement_execution;
+  assert.equal(statement.title, "Run a DML or DDL statement");
+  assert.deepEqual(statement.annotations, {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: true,
+  });
+  assert.match(statement.description, /run:sql_statements/);
+  assert.match(statement.description, /manager/);
+  assert.match(statement.description, /ask before running/);
+  assert.match(statement.description, /get_query_execution/);
+
+  const query = tools.create_query_execution;
+  assert.equal(query.annotations.readOnlyHint, true);
+  assert.equal(query.annotations.destructiveHint, false);
+  assert.match(query.description, /SELECT only/);
+  assert.match(query.description, /create_statement_execution/);
 });
