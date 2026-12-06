@@ -1,0 +1,101 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "../src/server.js";
+
+function buildServer() {
+  return createServer({
+    baseUrl: "https://example.com/api/v1/mcp",
+    apiKey: "secret",
+    timeoutMs: 1000,
+    maxRetries: 0,
+  });
+}
+
+function registeredTools() {
+  return Object.entries(buildServer()._registeredTools || {});
+}
+
+test("every tool has a title and annotations", () => {
+  const tools = registeredTools();
+  assert.ok(tools.length >= 70, `expected the full tool list, got ${tools.length}`);
+
+  for (const [name, tool] of tools) {
+    assert.equal(typeof tool.title, "string", `${name}: missing title`);
+    assert.ok(tool.title.trim().length > 0, `${name}: blank title`);
+    assert.ok(tool.annotations && typeof tool.annotations === "object", `${name}: missing annotations`);
+  }
+});
+
+test("every tool is read-only or says whether it is destructive", () => {
+  for (const [name, tool] of registeredTools()) {
+    const { readOnlyHint, destructiveHint, idempotentHint, openWorldHint } = tool.annotations ?? {};
+    assert.equal(typeof readOnlyHint, "boolean", `${name}: readOnlyHint must be set`);
+    assert.equal(typeof destructiveHint, "boolean", `${name}: destructiveHint must be set`);
+    assert.equal(typeof idempotentHint, "boolean", `${name}: idempotentHint must be set`);
+    assert.equal(typeof openWorldHint, "boolean", `${name}: openWorldHint must be set`);
+    if (readOnlyHint) {
+      assert.equal(destructiveHint, false, `${name}: a read-only tool can't be destructive`);
+    }
+  }
+});
+
+const DESTRUCTIVE_TOOLS = [
+  "aria_connector_command",
+  "hotglue_connector_command",
+  "kill_connector_job",
+  "cancel_query_execution",
+  "cancel_report_run",
+  "update_brand_kit",
+  "update_report_spec",
+  "update_report_template",
+  "update_dataset_context",
+  "update_connector_linked_source",
+  "restore_connector_linked_source",
+  "platform_request",
+  "run_platform_request",
+  "create_query_execution",
+  "run_connector_job",
+];
+
+test("tools that can delete, cancel, kill or overwrite are marked destructive", () => {
+  const tools = buildServer()._registeredTools;
+  for (const name of DESTRUCTIVE_TOOLS) {
+    assert.ok(tools[name], `${name}: not registered`);
+    assert.equal(tools[name].annotations.readOnlyHint, false, `${name}: readOnlyHint`);
+    assert.equal(tools[name].annotations.destructiveHint, true, `${name}: destructiveHint`);
+  }
+});
+
+test("no tool that writes is marked read-only", () => {
+  const writes = [
+    ...DESTRUCTIVE_TOOLS,
+    "add_connector_accounts",
+    "install_all_paid_pro",
+    "create_dataset",
+    "create_dataset_bundle_export",
+    "create_report_template",
+    "create_report_spec",
+    "run_report_spec",
+  ];
+  const tools = buildServer()._registeredTools;
+  for (const name of writes) {
+    assert.equal(tools[name].annotations.readOnlyHint, false, `${name}: readOnlyHint`);
+  }
+});
+
+test("read tools are read-only", () => {
+  const tools = buildServer()._registeredTools;
+  for (const name of [
+    "list_my_accounts",
+    "get_guide",
+    "get_connector_linked_source",
+    "list_connector_jobs",
+    "get_platform_request",
+    "get_query_execution",
+    "create_dry_run",
+    "get_brand_kit",
+  ]) {
+    assert.equal(tools[name].annotations.readOnlyHint, true, `${name}: readOnlyHint`);
+    assert.equal(tools[name].annotations.destructiveHint, false, `${name}: destructiveHint`);
+  }
+});
