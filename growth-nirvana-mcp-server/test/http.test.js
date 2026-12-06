@@ -313,3 +313,212 @@ test("railsPut sends json body with headers", async () => {
   assert.equal(requestBody.brandKit.colors.primary, "#111111");
   assert.equal(body.data.colors.primary, "#111111");
 });
+
+const writeBase = {
+  baseUrl: "https://example.com/api/v1/mcp",
+  apiKey: "secret",
+  path: "/accounts/1/report_specs/2/runs",
+  params: {},
+  accountId: "1",
+  timeoutMs: 1000,
+  maxRetries: 3,
+  backoffBaseMs: 1,
+};
+
+function connectionError(code) {
+  const err = new TypeError("fetch failed");
+  err.cause = Object.assign(new Error(code), { code });
+  return err;
+}
+
+test("railsGet retries 5xx", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return calls === 1 ? jsonResponse(503, { errors: [] }) : jsonResponse(200, { data: [] });
+  };
+  await railsGet({ ...writeBase, path: "/accounts/1/datasets" });
+  assert.equal(calls, 2);
+});
+
+test("railsPost does not retry 5xx without an idempotency key", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return jsonResponse(502, { errors: [{ code: "bad_gateway", message: "upstream" }] });
+  };
+  await assert.rejects(
+    () => railsPost({ ...writeBase, body: { reportRun: {} } }),
+    (err) => err?.status === 502,
+  );
+  assert.equal(calls, 1);
+});
+
+test("railsPatch and railsPut do not retry 5xx without an idempotency key", async () => {
+  for (const fn of [railsPatch, railsPut]) {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return jsonResponse(500, { errors: [] });
+    };
+    await assert.rejects(() => fn({ ...writeBase, body: { name: "x" } }), (err) => err?.status === 500);
+    assert.equal(calls, 1);
+  }
+});
+
+test("railsPost retries 5xx when the body carries an idempotency key", async () => {
+  for (const body of [
+    { reportRun: { idempotencyKey: "abc" } },
+    { connectorId: "1", idempotencyKey: "abc" },
+    { idempotency_key: "abc" },
+  ]) {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return calls === 1 ? jsonResponse(503, { errors: [] }) : jsonResponse(201, { data: { id: 9 } });
+    };
+    const result = await railsPost({ ...writeBase, body });
+    assert.equal(calls, 2);
+    assert.equal(result.data.id, 9);
+  }
+});
+
+test("railsPost treats a blank idempotency key as absent", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return jsonResponse(503, { errors: [] });
+  };
+  await assert.rejects(() => railsPost({ ...writeBase, body: { reportRun: { idempotencyKey: undefined } } }));
+  assert.equal(calls, 1);
+});
+
+test("railsPost retries 429 without an idempotency key", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return calls === 1
+      ? jsonResponse(429, { errors: [{ code: "rate_limited", message: "slow down" }] })
+      : jsonResponse(201, { data: { id: 1 } });
+  };
+  await railsPost({ ...writeBase, body: { reportRun: {} } });
+  assert.equal(calls, 2);
+});
+
+test("railsPost retries a connection that was never made", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) throw connectionError("ECONNREFUSED");
+    return jsonResponse(201, { data: { id: 1 } });
+  };
+  await railsPost({ ...writeBase, body: { reportRun: {} } });
+  assert.equal(calls, 2);
+});
+
+test("railsPost does not retry a connection reset without an idempotency key", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw connectionError("ECONNRESET");
+  };
+  await assert.rejects(() => railsPost({ ...writeBase, body: { reportRun: {} } }));
+  assert.equal(calls, 1);
+});
+
+test("railsGet retries a connection reset", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) throw connectionError("ECONNRESET");
+    return jsonResponse(200, { data: [] });
+  };
+  await railsGet({ ...writeBase, path: "/accounts/1/datasets" });
+  assert.equal(calls, 2);
+});
+
+test("railsPost does not retry a timeout and keeps the timeout error", async () => {
+  let calls = 0;
+  globalThis.fetch = async (_url, options) => {
+    calls += 1;
+    return new Promise((_resolve, reject) => {
+      options.signal.addEventListener("abort", () => {
+        const err = new Error("aborted");
+        err.name = "AbortError";
+        reject(err);
+      });
+    });
+  };
+  await assert.rejects(
+    () => railsPost({ ...writeBase, timeoutMs: 20, body: { reportRun: {} } }),
+    (err) => err?.name === "RequestTimeoutError" && err?.code === "timeout",
+  );
+  assert.equal(calls, 1);
+});
+
+function textResponse(status, text, contentType) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers(contentType ? { "content-type": contentType } : {}),
+    async text() {
+      return text;
+    },
+  };
+}
+
+test("an HTML error page is dropped from raw_body and the message", async () => {
+  const html = `<!DOCTYPE html>\n<html><head><title>We're sorry</title></head><body>${"x".repeat(5000)}</body></html>`;
+  globalThis.fetch = async () => textResponse(500, html, "text/html; charset=utf-8");
+
+  let caught;
+  await assert.rejects(
+    () => railsGet({ ...writeBase, maxRetries: 0, path: "/accounts/1/datasets" }),
+    (err) => {
+      caught = err;
+      return true;
+    },
+  );
+  assert.equal(caught.raw_body, null);
+  assert.equal(caught.message, "Request failed with status 500");
+
+  const payload = JSON.parse(toToolError(caught).content[0].text).error;
+  assert.equal(payload.raw_body, null);
+  assert.equal(payload.status, 500);
+  assert.equal(payload.message, "Request failed with status 500");
+});
+
+test("toToolError drops HTML raw_body even without a content type", () => {
+  const payload = JSON.parse(
+    toToolError({ status: 502, raw_body: "<html><body>Bad gateway</body></html>" }).content[0].text,
+  ).error;
+  assert.equal(payload.raw_body, null);
+});
+
+test("a long non-HTML raw_body is cut to 500 characters", () => {
+  const payload = JSON.parse(
+    toToolError({
+      status: 400,
+      code: "invalid_params",
+      message: "bad",
+      next_step: null,
+      errors: [{ code: "invalid_params", message: "bad" }],
+      raw_body: "e".repeat(2000),
+    }).content[0].text,
+  ).error;
+  assert.equal(payload.raw_body.length, 501);
+  assert.ok(payload.raw_body.startsWith("e".repeat(500)));
+  assert.equal(payload.status, 400);
+  assert.equal(payload.code, "invalid_params");
+  assert.equal(payload.message, "bad");
+  assert.deepEqual(payload.errors, [{ code: "invalid_params", message: "bad" }]);
+  assert.ok("next_step" in payload);
+});
+
+test("a long plain-text error body is cut on the thrown error too", async () => {
+  globalThis.fetch = async () => textResponse(400, "ActionController::ParameterMissing ".repeat(100), "text/plain");
+  await assert.rejects(
+    () => railsGet({ ...writeBase, maxRetries: 0, path: "/accounts/1/datasets" }),
+    (err) => err.raw_body.length === 501 && err.message.length === 501,
+  );
+});
