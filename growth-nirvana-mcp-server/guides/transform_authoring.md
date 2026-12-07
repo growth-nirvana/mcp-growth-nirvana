@@ -107,4 +107,6 @@ Brand campaigns only:
 SELECT * FROM {{ models.self.combined_report }} WHERE LOWER(campaign_name) LIKE '%brand%'
 ```
 
+<!-- support -->
 Related: get_guide("scd_to_merge") for SCD Type 2 models, get_guide("fivetran_to_hotglue") for package models moving off Fivetran.
+<!-- /support -->

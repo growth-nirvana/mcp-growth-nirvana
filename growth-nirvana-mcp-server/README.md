@@ -20,6 +20,7 @@ Environment variables:
 - `GN_RAILS_BASE_URL` (optional): Rails host URL (default `https://app.growthnirvana.com`).
 - `MCP_PUBLIC_BASE_URL` (optional): public MCP server origin for OAuth metadata (default `http://localhost:3000`).
 - `MCP_RESOURCE_PATH` (optional): public MCP resource path (default `/mcp`).
+- `MCP_ROOT_PROFILE` (optional, default `full`): what `/mcp` serves. `full` is every tool with no GN-support check (as before the split); `client` makes `/mcp` the client server. See "Support and client servers".
 - `GN_INTERNAL_API_KEY` (required for internal mode): plaintext key issued by `APIClientKey.issue!`.
 - `GROWTH_NIRVANA_API_KEY` and `GROWTH_NIRVANA_BASE_URL` remain supported as legacy fallbacks.
   - The server automatically appends `/api/v1/mcp` if missing.
@@ -63,6 +64,18 @@ WWW-Authenticate: Bearer resource_metadata="https://mcp.growthnirvana.com/.well-
 Claude discovers Growth Nirvana Rails from the protected-resource metadata, completes the Doorkeeper authorization-code + PKCE flow there, then calls this MCP server with `Authorization: Bearer <oauth_access_token>`. The MCP server forwards that bearer token to Rails MCP endpoints and does not store user tokens.
 
 Rails must also expose authorization-server metadata at `GET /.well-known/oauth-authorization-server` and enforce OAuth activity, scopes, account binding, and revocation.
+
+### Support and client servers
+
+One codebase serves two MCP servers (src/profiles.js, src/endpoints.js):
+
+| Path | Tools | Who |
+|---|---|---|
+| `/support/mcp` | every tool | GN support only: each request asks GN `GET /api/v1/mcp/me` and needs `data.gn_support: true` (a yes is kept a minute per token). Anyone else gets `403 gn_support_only`; a token GN rejects gets `401`. |
+| `/client/mcp` | the client server: every tool but `STAFF_ONLY_TOOLS` (Hotglue tools, `aria_connector_command`, `search_accounts`), without the support-only guides (`fivetran_to_hotglue`, `scd_to_merge`) and guide passages | any sign-in (temporary path for testing) |
+| `/mcp` | `MCP_ROOT_PROFILE=full` (default): every tool, no support check. `client`: the client server | any sign-in |
+
+Each path is its own OAuth protected resource: `GET /.well-known/oauth-protected-resource/support/mcp` and `.../client/mcp` advertise that path as `resource`, and a `401` points at that path's metadata. In guides, `<!-- support -->...<!-- /support -->` and `<!-- client -->...<!-- /client -->` (whole lines or inside a line) mark text only one server shows.
 
 ### One sign-in, all of a user's accounts
 

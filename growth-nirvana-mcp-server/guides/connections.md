@@ -8,10 +8,12 @@ description: Connect a source to BigQuery (Aria), read and change connections, c
 ## Rules
 
 - **Show the plan, get a yes.** Adding accounts, changing settings, running or killing a sync, deleting a connection: say exactly what will change (connector, ids, dates) and wait for the user's explicit yes.
-- **Never print credentials.** `get_connector_linked_source` returns the full config, including API keys, developer tokens and client secrets. Read only the field you need (usually the account list) and never repeat, quote, summarize or store anything else from it.
+- **Never print credentials.** Never repeat, quote, summarize or store a login, key or secret.<!-- support --> `get_connector_linked_source` returns the full config, including API keys, developer tokens and client secrets: read only the field you need (usually the account list).<!-- /support -->
 - **Never put a secret in config.** It is refused (`secret_in_config`). Use `start_sign_in` with kind `credential`, so the person types the login on the runner's one-time page. Links are shown once: pass them on, don't store them.
 - **The saved account list is also the allowlist** for live API calls (`platform_request`), and it drives the sync: adding an account starts syncing it.
+<!-- support -->
 - **Snapshot before you change.** Every linked-source update records a snapshot; note its id so `restore_connector_linked_source` can undo it.
+<!-- /support -->
 - Say which client account and connector you used.
 
 ## Find the connection
@@ -46,22 +48,26 @@ The setup steps, settings and every table and column of each source: https://doc
 - `aria_not_enabled`: Aria connections aren't turned on for the account; the user asks Growth Nirvana.
 - `insufficient_scope`: the sign-in didn't tick `write:aria_connections`; reconnect Growth Nirvana and tick "Add and set up data connections, and make their sign-in links".
 
-Scopes: `read:aria_connections` (get_connection, list_connection_sources, get_connection_history, get_connection_schedule), `write:aria_connections` (the other connection changes), `read:connectors` (list_connections, list_connection_runs), `write:hotglue_connections` (run_connection, backfill_connection, cancel_run). GN support only: `check_hotglue_sign_in` / `copy_hotglue_sign_in` (`aria_connector_command`, `write:aria_hotglue_sign_in_copy`).
+Scopes: `read:aria_connections` (get_connection, list_connection_sources, get_connection_history, get_connection_schedule), `write:aria_connections` (the other connection changes), `read:connectors` (list_connections, list_connection_runs), `write:hotglue_connections` (run_connection, backfill_connection, cancel_run).<!-- support --> GN support only: `check_hotglue_sign_in` / `copy_hotglue_sign_in` (`aria_connector_command`, `write:aria_hotglue_sign_in_copy`).<!-- /support -->
 
 After a new connection syncs, add reporting: All Paid Pro for ad platforms (get_guide("packages")) or `create_dataset` for a plain dataset.
 
-## Add accounts to an existing connector
+<!-- support -->
+## Add accounts to an existing connector (Hotglue)
 
 1. `get_connector_linked_source(account_id, connector_id)`: read only the account field; split on commas and trim.
 2. Check the login can see each new account (`get_connector` -> `platform.accounts`, or a live call per get_guide("platform_requests")).
 3. Show the plan, get a yes, then `add_connector_accounts(account_id, connector_id, accounts)`.
 4. Re-read the account list and report the snapshot id. Undo: `list_connector_linked_source_snapshots` -> `restore_connector_linked_source`.
+<!-- /support -->
 
 ## Run, watch and stop syncs
 
 - Aria: `run_connection(connection_id, accounts?, streams?, transform_only?)`; `backfill_connection(connection_id, start_date, end_date?, accounts?, streams?)` re-syncs that range, replacing its data (only with the user's yes); `list_connection_runs(connection_id)`: newest first, with status, times, errors, rows; `cancel_run(connection_id)` only with the user's yes.
+<!-- support -->
 - Hotglue: `run_connector_job(account_id, connector_id, ...)` (optional overrides for this run only: start/end dates, selected tables), `list_connector_jobs`, `kill_connector_job` (only with the user's yes). Scope `write:hotglue_connections`.
 - `hotglue_connector_command`: `get_schedule` / `set_schedule` (UTC cron), `trigger_sync`, `start_authorization` (TikTok, Microsoft Ads), Google Ads account scouting and approvals.
+<!-- /support -->
 
 After a sync, the dataset's models must run before new numbers show in reports: `run_dataset(dataset_id)` (with the user's yes) builds them now; follow each returned run with `get_run` until it is succeeded, failed or skipped. Check with a freshness query (get_guide("bundle_query")).
 

@@ -22,7 +22,9 @@ description: Find what changed and put it back: revert a version or restore a de
 | Dataset | `list_dataset_versions` | `revert_dataset(dataset_id, version_id)` (settings: name, alias, enabled, schedule, skip-unchanged, run-after) | `list_datasets(deleted: true)` | `restore_dataset` |
 | Account | `list_account_versions` | `rename_account` back to the old name | `archive_account` archived it | `restore_account` (within 30 days of the archive: whoever archived it, its owners, the organization's owners and admins; Growth Nirvana support any time) |
 | Member | `list_members(include_removed: true)` | `set_member_role` / `set_member_switches` back | `remove_member` removed them | `restore_member` (role and switches as they were) |
+<!-- support -->
 | Hotglue linked source | `list_connector_linked_source_snapshots` | `restore_connector_linked_source(snapshot_id)` | none | none |
+<!-- /support -->
 
 Only versions marked revertable can be reverted. Restoring a report spec is refused while another spec in the dataset has its name: rename that one first, with the user's yes.
 

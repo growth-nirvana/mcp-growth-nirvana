@@ -36,4 +36,4 @@ Scope: `run:packages`, and the manager role or above (or the `packages` switch, 
 - **Uninstall:** `uninstall_dataset_package(dataset_id)`: the package models stop building; the dataset's own models stay; tables are kept 30 days.
 - **Restore:** `restore_dataset_package(dataset_id)` within those 30 days (`get_dataset_package` shows `purgeAt`).
 
-To add a model beside the package's, or change one, see get_guide("transform_authoring"). Package models moving from Fivetran to Hotglue tables: get_guide("fivetran_to_hotglue").
+To add a model beside the package's, or change one, see get_guide("transform_authoring").<!-- support --> Package models moving from Fivetran to Hotglue tables: get_guide("fivetran_to_hotglue").<!-- /support -->

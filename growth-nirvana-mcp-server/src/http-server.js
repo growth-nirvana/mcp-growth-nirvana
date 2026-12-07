@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { getConfig } from "./config.js";
 import { trackAuthFailures } from "./http.js";
 import { createServer as createMcpServer } from "./server.js";
+import { checkGnSupport, endpointFor, metadataEndpointFor, rootEndpoint } from "./endpoints.js";
 import {
   bearerTokenFromHeader,
   buildWwwAuthenticate,
@@ -26,31 +27,37 @@ function textResponse(text, { status = 200, headers = {} } = {}) {
   });
 }
 
-function isProtectedResourceMetadataPath(pathname) {
-  return (
-    pathname === "/.well-known/oauth-protected-resource" ||
-    pathname === "/.well-known/oauth-protected-resource/mcp"
-  );
-}
-
-function isMcpPath(pathname, config) {
-  return pathname === config.resourcePath || pathname === "/api/mcp";
-}
-
-function unauthorizedResponse(config, error) {
+function unauthorizedResponse(config, endpoint, error) {
   return textResponse("Unauthorized", {
     status: 401,
     headers: {
-      "WWW-Authenticate": buildWwwAuthenticate(config, { error }),
+      "WWW-Authenticate": buildWwwAuthenticate(config, { error, endpoint }),
     },
   });
+}
+
+function supportOnlyResponse(config, reason) {
+  if (reason === "support_check_failed") {
+    return jsonResponse(
+      { error: "support_check_failed", message: "Couldn't check with Growth Nirvana that this sign-in is GN support. Try again." },
+      { status: 503 },
+    );
+  }
+  return jsonResponse(
+    {
+      error: "gn_support_only",
+      message: `This MCP server is for Growth Nirvana support. Use ${config.publicBaseUrl}${rootEndpoint(config).path} instead.`,
+    },
+    { status: 403 },
+  );
 }
 
 export async function handleWebRequest(request, config = getConfig()) {
   const url = new URL(request.url);
 
-  if (request.method === "GET" && isProtectedResourceMetadataPath(url.pathname)) {
-    const payload = protectedResourceMetadata(config);
+  const metadataEndpoint = request.method === "GET" ? metadataEndpointFor(url.pathname, config) : null;
+  if (metadataEndpoint) {
+    const payload = protectedResourceMetadata(config, metadataEndpoint);
     console.error(
       "[growth-nirvana-mcp] protected_resource_metadata_response",
       JSON.stringify({
@@ -64,7 +71,8 @@ export async function handleWebRequest(request, config = getConfig()) {
     return jsonResponse(payload);
   }
 
-  if (!isMcpPath(url.pathname, config)) {
+  const endpoint = endpointFor(url.pathname, config);
+  if (!endpoint) {
     return jsonResponse({ error: "not_found" }, { status: 404 });
   }
 
@@ -77,11 +85,23 @@ export async function handleWebRequest(request, config = getConfig()) {
     });
   }
 
-  let requestConfig = config;
+  let requestConfig = { ...config, profile: endpoint.profile };
   if (config.authMode === "oauth") {
     const bearerToken = bearerTokenFromHeader(request.headers.get("authorization"));
-    if (!bearerToken) return unauthorizedResponse(config);
-    requestConfig = { ...config, oauthBearerToken: bearerToken };
+    if (!bearerToken) return unauthorizedResponse(config, endpoint);
+    requestConfig = { ...requestConfig, oauthBearerToken: bearerToken };
+  }
+
+  if (endpoint.supportOnly) {
+    const support = await checkGnSupport(requestConfig);
+    if (support.reason === "invalid_token") return unauthorizedResponse(config, endpoint, "invalid_token");
+    if (!support.ok) {
+      console.error(
+        "[growth-nirvana-mcp] support_only_refused",
+        JSON.stringify({ path: url.pathname, reason: support.reason }),
+      );
+      return supportOnlyResponse(config, support.reason);
+    }
   }
 
   const mcpServer = createMcpServer(requestConfig);
@@ -107,7 +127,7 @@ export async function handleWebRequest(request, config = getConfig()) {
         "[growth-nirvana-mcp] oauth_token_rejected",
         JSON.stringify({ code: authFailure.code }),
       );
-      return unauthorizedResponse(config, "invalid_token");
+      return unauthorizedResponse(config, endpoint, "invalid_token");
     }
     return response;
   } catch (error) {
