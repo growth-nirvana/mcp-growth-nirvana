@@ -42,7 +42,8 @@ CASE WHEN channel = 'Facebook' THEN 'Meta'
      ELSE channel END AS channel
 ```
 
-- Reference other models with `{{ models.self.<slug> }}`.
+- Reference other models with `{{ models.self.<slug> }}`; config variables with `{{ vars.<model>.<key> }}`, for example `WHERE channel IN ({{ vars.combined_report.channels | join: ',' }})`. Match the style the dataset's other models use (`compiledSql`, or the raw templates in a bundle).
+- Read the current model's SQL in full before editing, and keep its channel renames and taxonomy logic unless the user asks to change them.
 
 ## 4. Dry run (never skip)
 
@@ -52,6 +53,16 @@ get_dry_run(account_id, dry_run_id)    -> success | failed with error_message
 ```
 
 Use `run_with_liquid: true` when the SQL has Liquid (`{{ }}`, `{% %}`). On failure read `error_message`, fix and dry-run again. If it passes but the logic looks off, run a small diagnostic query on the affected columns.
+
+## Fixes
+
+| Symptom | Fix |
+|---|---|
+| `compile_error` on the model | Export the bundle for the raw Liquid template (get_guide("dataset_export")). |
+| Missing column | Check `data.tables.<slug>.fields`: a field that isn't there isn't in that model. You may be reading a `combined_report` column from another variant. |
+| Liquid variable error | Compare with the variables the dataset's other models use; the variable must exist in the dataset's client config (`get_dataset_client_config`). |
+| Column name conflict | Check `fields` for the name before adding an alias. |
+| Passes but the numbers look off | Run a small diagnostic query on the affected columns before calling it ready. |
 
 ## 5. Hand off or save
 
@@ -64,9 +75,7 @@ Give the user: the dataset and model slug, what changed and why (a short SQL dif
 
 ## Packages (All Paid Pro and others)
 
-- `get_dataset_package(dataset_id)`: version, status, versions it can move to, the rollback target and the version history.
-- Before a change, `get_dataset_package_upgrade_plan(dataset_id, package_version_id)` (or `rollback: true`). Show the user the configuration conflicts and the package models edited in the dataset: the change overwrites those edits. Then, with their yes, `change_dataset_package_version` or `rollback_dataset_package_version`. `config_conflicts`: resolve them and resend the merged YAML as `configuration`.
-- Undo a change with `rollback_dataset_package_version`. `uninstall_dataset_package` stops the package models (tables kept 30 days); `restore_dataset_package` undoes it until then. Scope `run:packages`; changes need the manager role.
+Installing a package, changing its version, rolling back, uninstalling and restoring: get_guide("packages"). A version change overwrites edits made to package models in the dataset, so a lasting change to a package model belongs in a new model that reads it.
 
 ## Examples
 

@@ -102,10 +102,11 @@ Use Streamable HTTP as the primary transport on Vercel. The implementation is st
 Clients read the server `instructions` from the initialize result: account selection, which tool for which job, the discover -> context -> query -> report workflow and the hard rules. The detail lives in guides:
 
 - `get_guide(topic, account_id?)` returns a guide's full text. `topic: "index"` lists every topic; with `account_id` it also lists that client account's own guides.
-- General guides are `guides/*.md` in this package: discover, bundle_query, dataset_export, transform_authoring, report_builder, report_workflow, connections, platform_requests, meta_creatives, fivetran_to_hotglue, scd_to_merge. After editing one, run `pnpm guides` to rebuild `src/guides-content.js` (a test fails while they differ). A deploy updates them for everyone.
+- General guides are `guides/*.md` in this package: discover, bundle_query, dataset_export, transform_authoring, report_builder, report_workflow, report_debugging, connections, packages, platform_requests, meta_creatives, fivetran_to_hotglue, scd_to_merge, team, undo. After editing one, run `pnpm guides` to rebuild `src/guides-content.js` (a test fails while they differ). A deploy updates them for everyone.
 - A client account's own guides (for example TribalVision's connector map, Aronson's report definitions) live in GN (`config/mcp_guides/accounts/<id>/`) and come from `GET /accounts/:account_id/guides(/:topic)`, which GN serves only to people who can use that account. An unknown topic, or one belonging to another account, gets the same `unknown_guide` error.
 
 Old skill names still work as topics (`growth-nirvana-bundle-query` -> `bundle_query`).
+- Prompts (1.16.0, src/prompts.js) are the workflows as slash commands, synced to Claude with the connector: find-client-data, weekly-paid-media-report, connect-a-source, add-a-transformation, install-all-paid-pro, undo-a-change, manage-team, debug-a-report. Each takes optional arguments (account, dataset, dates and so on) and expands to instructions to call get_guide(<topic>) and the account's own guides, so the steps stay in the guides.
 
 ## Tool set
 

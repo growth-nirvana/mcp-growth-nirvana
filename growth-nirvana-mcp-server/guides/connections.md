@@ -48,7 +48,7 @@ The setup steps, settings and every table and column of each source: https://doc
 
 Scopes: `read:aria_connections` (get_connection, list_connection_sources, get_connection_history, get_connection_schedule), `write:aria_connections` (the other connection changes), `read:connectors` (list_connections, list_connection_runs), `write:hotglue_connections` (run_connection, backfill_connection, cancel_run). GN support only: `check_hotglue_sign_in` / `copy_hotglue_sign_in` (`aria_connector_command`, `write:aria_hotglue_sign_in_copy`).
 
-After a new connection syncs, a reporting dataset can be added with `install_all_paid_pro` (ad platforms) or `create_dataset` (a plain dataset).
+After a new connection syncs, add reporting: All Paid Pro for ad platforms (get_guide("packages")) or `create_dataset` for a plain dataset.
 
 ## Add accounts to an existing connector
 
@@ -63,4 +63,4 @@ After a new connection syncs, a reporting dataset can be added with `install_all
 - Hotglue: `run_connector_job(account_id, connector_id, ...)` (optional overrides for this run only: start/end dates, selected tables), `list_connector_jobs`, `kill_connector_job` (only with the user's yes). Scope `write:hotglue_connections`.
 - `hotglue_connector_command`: `get_schedule` / `set_schedule` (UTC cron), `trigger_sync`, `start_authorization` (TikTok, Microsoft Ads), Google Ads account scouting and approvals.
 
-After a sync, the dataset's models must run before new numbers show in reports. Check with a freshness query (get_guide("bundle_query")).
+After a sync, the dataset's models must run before new numbers show in reports. Check with a freshness query (get_guide("bundle_query")). A report missing data or a sync that keeps failing: get_guide("report_debugging").

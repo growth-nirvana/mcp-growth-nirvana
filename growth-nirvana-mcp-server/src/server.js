@@ -39,6 +39,7 @@ import { TRANSFORMATION_TOOLS } from "./transformation-tools.js";
 import { RESTORE_TOOLS } from "./restore-tools.js";
 import { ORGANIZATION_TOOLS } from "./organization-tools.js";
 import { MEMBER_TOOLS } from "./member-tools.js";
+import { registerPrompts } from "./prompts.js";
 
 export { normalizeAccountId };
 
@@ -171,14 +172,14 @@ export function toToolSuccess(body, { hint } = {}) {
   return sizedToolResult(payload, { hint });
 }
 
-export const SERVER_VERSION = "1.15.0";
+export const SERVER_VERSION = "1.16.0";
 const SERVER_INSTRUCTIONS = [
   "Growth Nirvana (GN) turns each client account's ad, analytics and CRM data into BigQuery datasets. Use these tools to find a client's data, query it, check it against the platforms' live APIs, connect sources, write SQL models and build reports.",
   "Accounts: one sign-in can cover several client accounts. Unless the user named the account, call list_my_accounts; if it returns more than one and the user hasn't said which, ask them; never guess. Pass that account's id as account_id on every call. Each result has an `account` {id, name}: say which client the data came from, and don't mix clients in one answer unless the user asked to compare them.",
-  "Which tool: find data with search_dataset_contexts (or browse_dataset_contexts), then get_dataset_context(datasetId, includeSql: true). Numbers: create_query_execution, then poll get_query_execution until run_state is done. Live platform data, or checking a number against the source: run_platform_request with a connectorId from list_connectors / get_connector. Meta ad creatives as images you can see: get_ad_creative_media. Connect a source to BigQuery (Google Ads, Meta Ads, GA4, LinkedIn Ads, TikTok Ads, Microsoft Ads, Google Business Profile, HubSpot, Google Sheets, PostgreSQL), or sign an existing connection in again: aria_connector_command; client users can do this themselves for their own account (no GN support needed), and get a sign-in link to open or send on. Connector accounts and syncs: add_connector_accounts, run_connector_job, list_connector_jobs. SQL models: create_dry_run / get_dry_run. Saved reports: list_report_templates, report specs, get_brand_kit.",
+  "Which tool: find data with search_dataset_contexts (or browse_dataset_contexts), then get_dataset_context(datasetId, includeSql: true). Numbers: create_query_execution, then poll get_query_execution until run_state is done. Live platform data, or checking a number against the source: run_platform_request with a connectorId from list_connectors / get_connector. Meta ad creatives as images you can see: get_ad_creative_media. Connect a source to BigQuery (Google Ads, Meta Ads, GA4, LinkedIn Ads, TikTok Ads, Microsoft Ads, Google Business Profile, HubSpot, Google Sheets, PostgreSQL): list_connection_sources, create_connection, then start_sign_in for a link to open or send on (also to sign an existing connection in again); client users can do this for their own account. Connections and syncs: list_connections, get_connection, run_connection, backfill_connection; Hotglue: add_connector_accounts, run_connector_job, list_connector_jobs. SQL models: create_dry_run / get_dry_run. Saved reports: list_report_templates, report specs, get_brand_kit.",
   "Workflow: discover, then context, then query, then report. Always load get_dataset_context with includeSql: true before writing SQL; put meta.bqDataset in table names; read and apply every caveat. Spend is _cost in combined_report and combined_report_ff, and cost in pacing_report; combined_report_ff renames Facebook to Meta, Microsoft to Bing and Twitter to X. Give the dataset, table and date range with every number.",
-  "Hard rules: never guess ids, dataset names or field names. Dry-run every transformation before handing it off, and never execute one. Anything that changes something (connector accounts, syncs and kills, report templates, specs and runs, dataset context, brand kit) needs the user's explicit yes first. Never print credentials or connector config values beyond the account list. Never put a secret in aria_connector_command config; use request_credentials. Never hard-code report dates.",
-  "Guides: call get_guide(topic) before the work it covers: discover, bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), undo (before reverting or restoring anything), team (accounts, members, roles), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. get_guide(\"index\", account_id) lists them all plus the client account's own guides; read those before working on that client.",
+  "Hard rules: never guess ids, dataset names or field names. Dry-run every transformation before handing it off, and never execute one. Anything that changes something (connector accounts, syncs and kills, report templates, specs and runs, dataset context, brand kit) needs the user's explicit yes first. Never print credentials or connector config values beyond the account list. Never put a secret in connection config; use start_sign_in (credential). Never hard-code report dates.",
+  "Guides: call get_guide(topic) before the work it covers: discover, bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), report_debugging (a report missing data), connections (before connecting or changing connectors), packages (All Paid Pro), undo (before reverting or restoring anything), team (accounts, members, roles), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. get_guide(\"index\", account_id) lists them all plus the client account's own guides; read those before working on that client.",
   "An insufficient_scope error means this sign-in is read-only for that action: tell the user which permission is needed and that they can reconnect Growth Nirvana and tick it on the consent screen. Each source's setup steps, settings, tables and columns: https://docs.growthnirvana.com (https://docs.growthnirvana.com/api/connectors/<slug>.json for one source as JSON).",
 ].join(" ");
 
@@ -481,7 +482,7 @@ export function createServer(config) {
     {
       title: "Get Guide",
       description:
-        "How to do a kind of Growth Nirvana work well: the steps, rules and SQL or API examples. Call it before the work: discover (find a dataset), bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), undo (before reverting or restoring anything), team (accounts, members, roles), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. topic \"index\" lists every topic; with account_id it also lists that client account's own guides (for example its connector map or report definitions), which get_guide serves only with that account_id.",
+        "How to do a kind of Growth Nirvana work well: the steps, rules and SQL or API examples. Call it before the work: discover (find a dataset), bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), report_debugging (a report missing data), connections (before connecting or changing connectors), packages (All Paid Pro), undo (before reverting or restoring anything), team (accounts, members, roles), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. topic \"index\" lists every topic; with account_id it also lists that client account's own guides (for example its connector map or report definitions), which get_guide serves only with that account_id.",
       inputSchema: z.object({
         topic: z.string().min(1).describe('A topic from get_guide("index"), for example discover, bundle_query, meta_creatives.'),
         account_id: accountField.optional(),
@@ -2496,6 +2497,8 @@ export function createServer(config) {
       return request("PUT", `/accounts/${accountId}/brand_kit`, {}, { brandKit: args.brandKit }, accountId);
     },
   );
+
+  registerPrompts(server);
 
   return server;
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createServer, getGuide } from "../src/server.js";
 import { GENERAL_TOPICS, normalizeTopic } from "../src/guides.js";
+import { GUIDES } from "../src/guides-content.js";
 import { buildGuidesModule } from "../scripts/build-guides.js";
 
 const EXPECTED_TOPICS = [
@@ -12,8 +13,10 @@ const EXPECTED_TOPICS = [
   "discover",
   "fivetran_to_hotglue",
   "meta_creatives",
+  "packages",
   "platform_requests",
   "report_builder",
+  "report_debugging",
   "report_workflow",
   "scd_to_merge",
   "team",
@@ -75,14 +78,15 @@ test("the initialize instructions cover accounts, tools, workflow, rules and get
     "create_query_execution",
     "run_platform_request",
     "get_ad_creative_media",
-    "aria_connector_command",
+    "create_connection",
+    "start_sign_in",
     "create_dry_run",
     "discover, then context, then query, then report",
     "_cost",
     "Dry-run every transformation",
     "explicit yes",
     "Never print credentials",
-    "request_credentials",
+    "start_sign_in (credential)",
     "insufficient_scope",
     "get_guide(topic)",
     'get_guide(\\"index\\", account_id)'.replace(/\\/g, ""),
@@ -127,6 +131,8 @@ test("get_guide accepts old skill names and spelling variants", async () => {
   assert.equal(normalizeTopic("growth-nirvana-fivetran-to-hotglue-package"), "fivetran_to_hotglue");
   assert.equal(normalizeTopic("Meta Creatives"), "meta_creatives");
   assert.equal(normalizeTopic("growth-nirvana"), "index");
+  assert.equal(normalizeTopic("gn-report-debug-playwright"), "report_debugging");
+  assert.equal(normalizeTopic("All Paid Pro"), "packages");
   const result = await getGuide(async () => assert.fail("no GN call"), { topic: "growth-nirvana-discover" });
   assert.equal(result.structuredContent.topic, "discover");
 });
@@ -209,4 +215,35 @@ test("the meta_creatives guide documents option A", async () => {
   assert.match(text, /\(#10\)/);
   assert.match(text, /\/act_\{id\}\/advideos/);
   assert.match(text, /iframe on business\.facebook\.com/);
+});
+
+test("guides call only tools this server has", () => {
+  const tools = new Set(Object.keys(buildServer()._registeredTools));
+  // A command of hotglue_connector_command, or a parameter, is not a tool.
+  const notTools = new Set(["get_schedule", "set_schedule", "start_authorization", "trigger_sync"]);
+  const sqlFunctions = /^(row_number|safe_cast|string_agg|safe_divide|date_trunc|current_date)$/;
+  const unknown = [];
+  for (const topic of GENERAL_TOPICS) {
+    const text = GUIDES[topic].content;
+    const called = [...text.matchAll(/\b([a-z]+(?:_[a-z0-9]+)+)\(/g)].map((match) => match[1]);
+    const named = [...text.matchAll(/`((?:get|list|create|update|run|set|search|browse|start|restore|revert|delete|add|install|kill|cancel|change|rollback|uninstall|invite|remove|rename|archive|suggest|backfill|pause|resume)_[a-z_]+)`/g)].map(
+      (match) => match[1],
+    );
+    for (const name of [...called, ...named]) {
+      if (tools.has(name) || notTools.has(name) || sqlFunctions.test(name)) continue;
+      if (/^(run_state|run_with_dependencies|run_with_liquid|run_after_dataset_id|start_date|end_date)$/.test(name)) continue;
+      unknown.push(`${topic}: ${name}`);
+    }
+  }
+  assert.deepEqual(unknown, []);
+});
+
+test("the guides point to the per-action tools; aria_connector_command only for GN support's Hotglue sign-in copy", () => {
+  for (const topic of GENERAL_TOPICS) {
+    const text = GUIDES[topic].content;
+    assert.doesNotMatch(text, /request_credentials|configure_connection|list_connector_types|get_inbox_address/, topic);
+    for (const line of text.split("\n").filter((line) => line.includes("aria_connector_command"))) {
+      assert.match(line, /copy_hotglue_sign_in/, `${topic}: ${line}`);
+    }
+  }
 });
