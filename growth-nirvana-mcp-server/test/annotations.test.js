@@ -66,6 +66,7 @@ const DESTRUCTIVE_TOOLS = [
   "archive_account",
   "remove_member",
   "cancel_dataset_run",
+  "delete_hotglue_connection",
 ];
 
 test("tools that can delete, cancel, kill or overwrite are marked destructive", () => {

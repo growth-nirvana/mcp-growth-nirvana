@@ -41,6 +41,7 @@ import { RESTORE_TOOLS } from "./restore-tools.js";
 import { ORGANIZATION_TOOLS } from "./organization-tools.js";
 import { MEMBER_TOOLS } from "./member-tools.js";
 import { RUN_TOOLS } from "./run-tools.js";
+import { HOTGLUE_TOOLS } from "./hotglue-tools.js";
 import { registerPrompts } from "./prompts.js";
 import { isClient, normalizeProfile, toolInProfile } from "./profiles.js";
 
@@ -175,7 +176,7 @@ export function toToolSuccess(body, { hint } = {}) {
   return sizedToolResult(payload, { hint });
 }
 
-export const SERVER_VERSION = "1.18.0";
+export const SERVER_VERSION = "1.19.0";
 
 // The get_guide menu in the instructions and get_guide's description. The client server leaves
 // out the support-only Hotglue migration guides.
@@ -246,6 +247,7 @@ export const HOTGLUE_COMMANDS = [
   "discover_platform_accounts",
   "approve_platform_accounts",
   "sync_approved_platform_accounts",
+  "delete_connection",
 ];
 
 const HOTGLUE_COMMAND_DESCRIPTION = [
@@ -254,6 +256,7 @@ const HOTGLUE_COMMAND_DESCRIPTION = [
   "trigger_sync (connection_id): a sync now. start_authorization (connection_id, provider tiktok_ads | microsoft_ads): a redirect_url to sign in again.",
   "scout_google_ads_accounts / reconcile_google_ads_account_history (connection_id; Google Ads only): background account discovery and history reconcile.",
   "discover_platform_accounts (connection_id): the platform accounts the sign-in sees, grouped; approve_platform_accounts (accounts [{id, action approve | link | create | dismiss, ads_client_id or ads_client_name}]); sync_approved_platform_accounts (connection_id).",
+  "delete_connection (connection_id, confirm_name, drop_bigquery; GN support only): removes the connection on Hotglue then in GN; refused (still_read) while live datasets or models read it.",
   "Results use camelCase keys. Scope: write:hotglue_connections (API keys may use run:hotglue_connector_commands).",
 ].join(" ");
 
@@ -290,6 +293,8 @@ export function hotglueCommandPayload(args) {
     schedule_expression: args.schedule_expression,
     state: args.state,
     accounts: args.accounts,
+    confirm_name: args.confirm_name,
+    drop_bigquery: args.drop_bigquery,
   };
   return Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined));
 }
@@ -1048,6 +1053,7 @@ export function createServer(config) {
   registerSpecTools(server, config, ORGANIZATION_TOOLS);
   registerSpecTools(server, config, MEMBER_TOOLS);
   registerSpecTools(server, config, RUN_TOOLS);
+  registerSpecTools(server, config, HOTGLUE_TOOLS);
 
   registerTool(
     server,
@@ -1130,6 +1136,8 @@ export function createServer(config) {
           )
           .optional()
           .describe("approve_platform_accounts: platform account rows (ids from discover_platform_accounts) and what to do with each."),
+        confirm_name: z.string().optional().describe("delete_connection: the connection's exact name."),
+        drop_bigquery: z.boolean().optional().describe("delete_connection: also drop its BigQuery data (default false: kept)."),
       }),
       annotations: destructiveAnnotations,
     },
