@@ -22,6 +22,8 @@ export const MCP_SCOPES = [
   "write:transformation_models",
   "read:activity",
   "write:accounts",
+  "read:mcp_users",
+  "write:members",
   "run:dry_runs",
   "run:data_transformation_executions",
   "run:packages",

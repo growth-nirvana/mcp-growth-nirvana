@@ -16,6 +16,7 @@ const EXPECTED_TOPICS = [
   "report_builder",
   "report_workflow",
   "scd_to_merge",
+  "team",
   "transform_authoring",
   "undo",
 ];

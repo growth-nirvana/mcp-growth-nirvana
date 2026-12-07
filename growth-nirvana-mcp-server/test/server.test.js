@@ -1337,7 +1337,8 @@ test("dataset context tools take account_id", async () => {
 
 test("every account-scoped tool accepts account_id", () => {
   const server = oauthServer();
-  const accountless = new Set(["list_my_accounts", "search_accounts"]);
+  // Organization routes are outside one account.
+  const accountless = new Set(["list_my_accounts", "search_accounts", "get_my_organization", "get_organization", "create_account"]);
   for (const [name, tool] of Object.entries(server._registeredTools)) {
     if (accountless.has(name)) continue;
     const shape = tool.inputSchema?.shape || tool.inputSchema?._def?.shape?.() || {};
