@@ -67,6 +67,7 @@ After a new connection syncs, add reporting: All Paid Pro for ad platforms (get_
 <!-- support -->
 - Hotglue: `run_connector_job(account_id, connector_id, ...)` (optional overrides for this run only: start/end dates, selected tables), `list_connector_jobs`, `kill_connector_job` (only with the user's yes). Scope `write:hotglue_connections`.
 - `hotglue_connector_command`: `get_schedule` / `set_schedule` (UTC cron), `trigger_sync`, `start_authorization` (TikTok, Microsoft Ads), Google Ads account scouting and approvals.
+- Removing a Hotglue connection after a switchover (Growth Nirvana support only): first repoint every dataset and model that reads it and verify (below). Then, with the user's yes, `delete_hotglue_connection(connection_id, confirm_name, drop_bigquery?)`. It is not reversible; BigQuery data is kept unless `drop_bigquery`. `still_read` lists the readers: show them and stop. `job_running`: wait for the job to end.
 <!-- /support -->
 
 After a sync, the dataset's models must run before new numbers show in reports: `run_dataset(dataset_id)` (with the user's yes) builds them now; follow each returned run with `get_run` until it is succeeded, failed or skipped. Check with a freshness query (get_guide("bundle_query")).
