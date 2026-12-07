@@ -68,6 +68,10 @@ Use `run_with_liquid: true` when the SQL has Liquid (`{{ }}`, `{% %}`). On failu
 
 Give the user: the dataset and model slug, what changed and why (a short SQL diff), the `dry_run_id` and its status, and any assumptions. Save it only with their explicit yes: `update_transformation_model(dataset_id, transformation_model_id, query, ...)` or `create_transformation_model(dataset_id, name, query, ...)` (scope `write:transformation_models`). Otherwise end with **"Ready for upload. Do not execute directly."**
 
+## Run and check
+
+After a save, with the user's yes: `run_transformation_model(data_transformation_id, run_dependencies?)` builds one model (its `data_transformation_id` comes from `get_dataset_transformation_model`), or `run_dataset(dataset_id)` builds the whole dataset. Poll `get_run(run_id)` until `succeeded`, `failed` (read `failureReason`) or `skipped` (`skipReason`). `list_model_runs(data_transformation_id)` shows past runs; `cancel_dataset_run(dataset_id)` stops a dataset's runs. Scope `run:data_transformation_executions`.
+
 ## Undo a model change
 
 - Every update is a version: `list_transformation_model_versions(dataset_id, transformation_model_id, include_state?)` shows who changed what; `revert_transformation_model(..., version_id)` puts the SQL and settings back as they were right after that version (the revert is a new version).
