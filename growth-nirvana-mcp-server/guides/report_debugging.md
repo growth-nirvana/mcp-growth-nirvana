@@ -17,13 +17,18 @@ You don't need to open the report. If you can open it in a browser, the user sig
 
 - `list_connectors(account_id, q: "<platform>")` lists every connector for that platform: Fivetran, Hotglue and Aria. There can be several (an old Fivetran one, an unfinished one, the live one). Fix the one the report's dataset reads from: `get_dataset_context(account_id, datasetId)` -> `platforms` and `modelGraph` show which.
 - Aria (`aria_{id}`): `get_connection(account_id, connection_id)` gives `signed_in`, `auth_status`, the last runs and their errors.
-- Hotglue (`hotglue_{id}`): `get_connector` gives `lastSyncedAt` and the sync state. Never print credentials; from `get_connector_linked_source` read only the account list.
+- Hotglue (`hotglue_{id}`): `get_connector` gives `lastSyncedAt` and the sync state.<!-- support --> Never print credentials; from `get_connector_linked_source` read only the account list.<!-- /support -->
 - The client may have its own connector map: check get_guide("index", account_id) and read it first.
 
 ## 3. Find when it stopped
 
 - Aria: `list_connection_runs(account_id, connection_id)` (newest first) with status, times, rows and errors.
+<!-- support -->
 - Hotglue: `list_connector_jobs(account_id, connector_id, count: 40)`, then page back with `from` / `to` until you find the **last successful job**. The first failure after it is when the data stopped.
+<!-- /support -->
+<!-- client -->
+- Hotglue: `get_connector` gives `lastSyncedAt`; for its job history, ask Growth Nirvana support.
+<!-- /client -->
 
 Read the error:
 
@@ -54,9 +59,9 @@ GROUP BY 1 ORDER BY 1
 Each fix changes something: show the plan and get the user's explicit yes first.
 
 - **Dead sign-in, Aria:** `start_sign_in(account_id, connection_id, kind: "oauth")` gives a link for whoever holds the platform login (shown once; pass it on). It keeps the connection's settings, accounts and data. Don't create a new connection.
-- **Dead sign-in, Hotglue:** the user reconnects it on the connection's page in Growth Nirvana with the login that manages the client's ad account. For TikTok and Microsoft Ads, `hotglue_connector_command` `start_authorization` gives a link.
-- **Missing account:** get_guide("connections"), "Add accounts to an existing connector".
-- **Re-sync the gap** from the last good day: Aria `backfill_connection(connection_id, start_date, end_date?)`; Hotglue `run_connector_job` with a start date override. Watch `list_connection_runs` / `list_connector_jobs` until it completes.
+- **Dead sign-in, Hotglue:** <!-- support -->the user reconnects it on the connection's page in Growth Nirvana with the login that manages the client's ad account. For TikTok and Microsoft Ads, `hotglue_connector_command` `start_authorization` gives a link.<!-- /support --><!-- client -->ask Growth Nirvana support to reconnect it, or connect the source again through Aria (get_guide("connections")).<!-- /client -->
+- **Missing account:** <!-- support -->get_guide("connections"), "Add accounts to an existing connector".<!-- /support --><!-- client -->`set_connection_accounts` (get_guide("connections")).<!-- /client -->
+- **Re-sync the gap** from the last good day: Aria `backfill_connection(connection_id, start_date, end_date?)`<!-- support -->; Hotglue `run_connector_job` with a start date override<!-- /support -->. Watch `list_connection_runs`<!-- support --> / `list_connector_jobs`<!-- /support --> until it completes.
 - **Then the models:** the dataset's models must run before the report changes (they run after each sync when the dataset is set to run after the connection; `get_connection` shows which datasets do). Run the freshness query again.
 
 ## 6. Report back

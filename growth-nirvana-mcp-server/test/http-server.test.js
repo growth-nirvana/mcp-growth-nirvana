@@ -117,7 +117,13 @@ test("vercel rewrite targets route to the shared mcp function", () => {
     ["/mcp", "/api/mcp"],
     ["/.well-known/oauth-protected-resource", "/api/mcp"],
     ["/.well-known/oauth-protected-resource/mcp", "/api/mcp"],
+    ["/support/mcp", "/api/mcp"],
+    ["/client/mcp", "/api/mcp"],
+    ["/.well-known/oauth-protected-resource/support/mcp", "/api/mcp"],
+    ["/.well-known/oauth-protected-resource/client/mcp", "/api/mcp"],
   ]);
+  const rootConfig = JSON.parse(fs.readFileSync(new URL("../../vercel.json", import.meta.url), "utf8"));
+  assert.deepEqual(rootConfig.rewrites, vercelConfig.rewrites, "the repo-root vercel.json routes the same paths");
 });
 
 test("initialize tells the client to ask which account when there are several", async () => {
@@ -132,7 +138,7 @@ test("initialize tells the client to ask which account when there are several", 
   assert.match(body.result.instructions, /ask them; never guess/);
   assert.match(body.result.instructions, /docs\.growthnirvana\.com/);
   assert.match(body.result.instructions, /get_guide\(topic\)/);
-  assert.equal(body.result.serverInfo.version, "1.17.0");
+  assert.equal(body.result.serverInfo.version, "1.18.0");
 });
 
 function toolCall(name, args = {}) {

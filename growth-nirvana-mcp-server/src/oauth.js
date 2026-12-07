@@ -1,3 +1,5 @@
+import { SUPPORT_ONLY_SCOPES, isClient } from "./profiles.js";
+
 export const MCP_SCOPES = [
   "read:accounts",
   "read:connectors",
@@ -36,23 +38,32 @@ export const MCP_SCOPES = [
   "write:aria_hotglue_sign_in_copy",
 ];
 
-export function protectedResourceMetadata(config) {
+export const PROTECTED_RESOURCE_METADATA_PREFIX = "/.well-known/oauth-protected-resource";
+
+// endpoint: the MCP path a client signs in at ({ path, profile }, see endpoints.js). Each path is
+// its own protected resource, so claude.ai and MCP Inspector can sign in at any of them. Left out,
+// the root resource (config.resourceUrl).
+export function protectedResourceMetadata(config, endpoint) {
+  const resource = endpoint?.path ? `${config.publicBaseUrl}${endpoint.path}` : config.resourceUrl;
+  const scopes = isClient(endpoint?.profile)
+    ? MCP_SCOPES.filter((scope) => !SUPPORT_ONLY_SCOPES.includes(scope))
+    : MCP_SCOPES;
   return {
-    resource: config.resourceUrl,
+    resource,
     authorization_servers: [config.railsBaseUrl],
     bearer_methods_supported: ["header"],
-    scopes_supported: MCP_SCOPES,
+    scopes_supported: scopes,
   };
 }
 
-export function protectedResourceMetadataUrl(config) {
-  return `${config.publicBaseUrl}/.well-known/oauth-protected-resource/mcp`;
+export function protectedResourceMetadataUrl(config, endpoint) {
+  return `${config.publicBaseUrl}${PROTECTED_RESOURCE_METADATA_PREFIX}${endpoint?.path ?? "/mcp"}`;
 }
 
-export function buildWwwAuthenticate(config, { error, scope } = {}) {
+export function buildWwwAuthenticate(config, { error, scope, endpoint } = {}) {
   const params = [];
   if (error) params.push(`error="${error}"`);
-  params.push(`resource_metadata="${protectedResourceMetadataUrl(config)}"`);
+  params.push(`resource_metadata="${protectedResourceMetadataUrl(config, endpoint)}"`);
   if (scope) params.push(`scope="${scope}"`);
   return `Bearer ${params.join(", ")}`;
 }

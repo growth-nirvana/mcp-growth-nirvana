@@ -26,6 +26,12 @@ function normalizeAuthMode(value) {
   return "internal";
 }
 
+// What the root path (/mcp) serves: "full" (default: every tool, no GN-support check, as before
+// the split) or "client" (the client server; GN support then uses /support/mcp).
+function normalizeRootProfile(value) {
+  return String(value || "").trim().toLowerCase() === "client" ? "client" : "full";
+}
+
 export function getConfig(env = process.env) {
   const authMode = normalizeAuthMode(env.MCP_AUTH_MODE);
   const apiKey = env.GN_INTERNAL_API_KEY || env.GROWTH_NIRVANA_API_KEY;
@@ -52,6 +58,7 @@ export function getConfig(env = process.env) {
     publicBaseUrl,
     resourcePath,
     resourceUrl: `${publicBaseUrl}${resourcePath}`,
+    rootProfile: normalizeRootProfile(env.MCP_ROOT_PROFILE),
     timeoutMs,
     maxRetries,
   };

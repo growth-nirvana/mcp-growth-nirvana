@@ -16,6 +16,22 @@
     {
       "source": "/.well-known/oauth-protected-resource/mcp",
       "destination": "/api/mcp"
+    },
+    {
+      "source": "/support/mcp",
+      "destination": "/api/mcp"
+    },
+    {
+      "source": "/client/mcp",
+      "destination": "/api/mcp"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/support/mcp",
+      "destination": "/api/mcp"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/client/mcp",
+      "destination": "/api/mcp"
     }
   ]
 }

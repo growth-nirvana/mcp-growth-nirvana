@@ -1,10 +1,16 @@
 import { GUIDES } from "./guides-content.js";
+import { guideInProfile, stripGuideForProfile } from "./profiles.js";
 
 // get_guide's topics. The general guides ship with this server (guides/*.md, built into
 // guides-content.js). A client account's own guides live in GN (GET /accounts/:id/guides) and
 // come back only for an account the caller can use, so one client's guidance never reaches
 // another client's users.
 export const GENERAL_TOPICS = Object.keys(GUIDES);
+
+// The general topics a profile serves (the client server leaves out the support-only ones).
+export function generalTopics(profile) {
+  return GENERAL_TOPICS.filter((topic) => guideInProfile(profile, topic));
+}
 export const TOPIC_PATTERN = /^[a-z0-9_]{1,64}$/;
 
 // Names people (and the old skill files) use for the same guides.
@@ -60,17 +66,18 @@ export function normalizeTopic(raw) {
   return topic;
 }
 
-export function generalGuide(topic) {
-  return Object.hasOwn(GUIDES, topic) ? { topic, ...GUIDES[topic] } : null;
+export function generalGuide(topic, profile) {
+  if (!Object.hasOwn(GUIDES, topic) || !guideInProfile(profile, topic)) return null;
+  return { topic, ...GUIDES[topic], content: stripGuideForProfile(GUIDES[topic].content, profile) };
 }
 
-export function indexText({ account = null, clientGuides = null, clientNote = null } = {}) {
+export function indexText({ account = null, clientGuides = null, clientNote = null, profile } = {}) {
   const lines = [
     "# Growth Nirvana guides",
     "",
     "Call get_guide(topic) before the work a guide covers. General guides:",
     "",
-    ...GENERAL_TOPICS.map((topic) => `- ${topic}: ${GUIDES[topic].description}`),
+    ...generalTopics(profile).map((topic) => `- ${topic}: ${GUIDES[topic].description}`),
   ];
   if (clientGuides && clientGuides.length > 0) {
     const name = account?.name ? `${account.name} (account ${account.id})` : "this account";
@@ -86,8 +93,8 @@ export function indexText({ account = null, clientGuides = null, clientNote = nu
   return lines.join("\n");
 }
 
-export function unknownTopicMessage(topic, clientTopics = []) {
-  const parts = [`There is no guide "${topic}". General topics: index, ${GENERAL_TOPICS.join(", ")}.`];
+export function unknownTopicMessage(topic, clientTopics = [], profile) {
+  const parts = [`There is no guide "${topic}". General topics: index, ${generalTopics(profile).join(", ")}.`];
   if (clientTopics.length > 0) parts.push(`This account's own topics: ${clientTopics.join(", ")}.`);
   else parts.push("A client account's own topics show in get_guide(\"index\", account_id).");
   return parts.join(" ");
