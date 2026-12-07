@@ -64,4 +64,17 @@ Creative performance: to show what an ad looked like, see get_guide("meta_creati
 
 ## Recurring reports
 
-To run it on a schedule, save it as a report spec (get_guide("report_workflow")) and set its `schedule`. Running a saved spec (`run_report_spec`) needs the user's explicit yes.
+Two ways, by where the report should run:
+
+- **In Growth Nirvana:** save it as a report spec (get_guide("report_workflow")) and set its `schedule`. Running a saved spec (`run_report_spec`) needs the user's explicit yes.
+- **As a Claude scheduled task** (Claude runs it and delivers the deck or document): use the weekly-paid-media-report prompt, or this task text:
+
+```
+Build the [weekly/monthly] paid media report for [client] in Growth Nirvana account [account_id].
+Date range: the [N] days ending yesterday. Output: [slide deck / document].
+Follow get_guide("report_builder"): find the dataset, load get_dataset_context with includeSql: true,
+apply every caveat, query the channel scorecard, top 10 campaigns and MTD pacing (skip pacing when
+pacing.monthlyBudgets is empty and say so), build the output and end with the data footnote.
+```
+
+Run it once by hand before relying on the schedule.

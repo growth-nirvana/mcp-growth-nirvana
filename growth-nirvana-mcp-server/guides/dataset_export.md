@@ -42,4 +42,4 @@ warehouse/tables/<table>/fields/<field>.json
 
 ## Report back
 
-The dataset name and id, the bundle_export_id, its status, where you unzipped it, the number of `query.sql` files, and whether the checksum matched. An expired link: call `get_dataset_bundle_export` again or start a new export.
+The dataset name and id, the bundle_export_id, its status, where you unzipped it, the number of `query.sql` files, and whether the checksum matched. An expired link: call `get_dataset_bundle_export` again or start a new export. A checksum mismatch: download again; if it still fails, start a new export.

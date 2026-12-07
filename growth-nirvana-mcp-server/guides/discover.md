@@ -16,7 +16,7 @@ After these two you have what you need to write correct SQL. Don't make extra sc
 
 ## Step 0: the account
 
-Pass `account_id` on every call. If the user hasn't named the client account, call `list_my_accounts`; with more than one account, ask which one. Never guess, and never mix two accounts in one answer unless asked to compare.
+Pass `account_id` on every call. If the user hasn't named the client account, call `list_my_accounts`; with more than one account, ask which one. Never guess, and never mix two accounts in one answer unless asked to compare. Then `get_guide("index", account_id)`: if the client account has its own guides (its client list, metric definitions, connector map), read the ones that fit; they take precedence for that client.
 
 ## Step 1: search for the dataset
 
