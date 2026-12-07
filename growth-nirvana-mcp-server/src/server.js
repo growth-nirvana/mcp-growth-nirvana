@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { getConfig } from "./config.js";
-import { railsGet, railsPatch, railsPost, railsPut, toToolError } from "./http.js";
+import { railsGet, railsPatch, railsPost, railsPut, railsRequest, toToolError } from "./http.js";
 import { sizeHintFor, sizedToolResult } from "./tool-result.js";
 import {
   platformRequestBody,
@@ -21,13 +21,25 @@ import {
   unknownTopicMessage,
 } from "./guides.js";
 import { MEDIA_DEFAULT_ADS, MEDIA_MAX_ADS, getAdCreativeMedia } from "./meta-creatives.js";
+import {
+  accountField,
+  accountOptional,
+  destructiveAnnotations,
+  destructiveIdempotentAnnotations,
+  idField,
+  jsonObject,
+  normalizeAccountId,
+  readAnnotations,
+  writeAnnotations,
+  writeIdempotentAnnotations,
+} from "./tool-common.js";
+import { CONNECTION_TOOLS } from "./connection-tools.js";
+import { PACKAGE_TOOLS } from "./package-tools.js";
+import { TRANSFORMATION_TOOLS } from "./transformation-tools.js";
+import { RESTORE_TOOLS } from "./restore-tools.js";
 
-const ACCOUNT_ID_DESCRIPTION =
-  "Growth Nirvana account id (from list_my_accounts). A signed-in user may belong to several client accounts: if they haven't said which one and list_my_accounts returns more than one, ask them before calling. 'self' (the default) works only when the user has exactly one account.";
-const accountField = z
-  .union([z.literal("self"), z.string().min(1), z.number()])
-  .describe(ACCOUNT_ID_DESCRIPTION);
-const accountOptional = z.object({ account_id: accountField.optional() });
+export { normalizeAccountId };
+
 const qRequired = z.object({ q: z.string().min(1) });
 const pagingFields = {
   page: z.number().int().positive().optional(),
@@ -38,8 +50,6 @@ const contextPagingFields = {
   page: z.number().int().positive().optional(),
   perPage: z.number().int().positive().optional(),
 };
-const idField = z.union([z.string(), z.number()]);
-const jsonObject = z.record(z.string(), z.any());
 const reportTemplatePayload = {
   name: z.string().min(1),
   description: z.string().optional(),
@@ -55,45 +65,6 @@ const reportSpecPayload = {
   name: z.string().min(1).optional(),
   overrides: jsonObject.optional(),
   lastEditedBy: z.enum(["assistant", "user", "agent", "system"]).optional(),
-};
-// MCP tool annotations. Every tool takes one of these (get_guide and suggest_dataset_context keep
-// their own read-only sets):
-// - readAnnotations: only reads; changes nothing in GN, BigQuery or a platform.
-// - writeAnnotations: adds or starts something (a record, a run) without deleting or overwriting.
-// - writeIdempotentAnnotations: a non-destructive write that changes nothing more when repeated.
-// - destructiveAnnotations: can delete, cancel, kill, replace or overwrite saved content or data,
-//   directly or through one of its commands or routes.
-// - destructiveIdempotentAnnotations: destructive, but repeating it with the same input changes
-//   nothing more (a cancel, a kill, a PUT, a PATCH to the same values).
-const readAnnotations = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: true,
-};
-const writeAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: true,
-};
-const writeIdempotentAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: true,
-};
-const destructiveAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: true,
-  idempotentHint: false,
-  openWorldHint: true,
-};
-const destructiveIdempotentAnnotations = {
-  readOnlyHint: false,
-  destructiveHint: true,
-  idempotentHint: true,
-  openWorldHint: true,
 };
 // The platforms GN's platform API knows today. GN's registry is the authority (an unknown key is
 // refused there), so any lowercase platform key passes here: a connector that gains an API on
@@ -198,22 +169,14 @@ export function toToolSuccess(body, { hint } = {}) {
   return sizedToolResult(payload, { hint });
 }
 
-// The same in both auth modes: the caller names the account, or gets "self". With OAuth, Rails
-// checks the signed-in user's membership in that account on every call and resolves "self"
-// only when the user has exactly one account.
-export function normalizeAccountId(value) {
-  if (value === undefined || value === null || value === "") return "self";
-  return String(value);
-}
-
-export const SERVER_VERSION = "1.13.0";
+export const SERVER_VERSION = "1.14.0";
 const SERVER_INSTRUCTIONS = [
   "Growth Nirvana (GN) turns each client account's ad, analytics and CRM data into BigQuery datasets. Use these tools to find a client's data, query it, check it against the platforms' live APIs, connect sources, write SQL models and build reports.",
   "Accounts: one sign-in can cover several client accounts. Unless the user named the account, call list_my_accounts; if it returns more than one and the user hasn't said which, ask them; never guess. Pass that account's id as account_id on every call. Each result has an `account` {id, name}: say which client the data came from, and don't mix clients in one answer unless the user asked to compare them.",
   "Which tool: find data with search_dataset_contexts (or browse_dataset_contexts), then get_dataset_context(datasetId, includeSql: true). Numbers: create_query_execution, then poll get_query_execution until run_state is done. Live platform data, or checking a number against the source: run_platform_request with a connectorId from list_connectors / get_connector. Meta ad creatives as images you can see: get_ad_creative_media. Connect a source to BigQuery (Google Ads, Meta Ads, GA4, LinkedIn Ads, TikTok Ads, Microsoft Ads, Google Business Profile, HubSpot, Google Sheets, PostgreSQL), or sign an existing connection in again: aria_connector_command; client users can do this themselves for their own account (no GN support needed), and get a sign-in link to open or send on. Connector accounts and syncs: add_connector_accounts, run_connector_job, list_connector_jobs. SQL models: create_dry_run / get_dry_run. Saved reports: list_report_templates, report specs, get_brand_kit.",
   "Workflow: discover, then context, then query, then report. Always load get_dataset_context with includeSql: true before writing SQL; put meta.bqDataset in table names; read and apply every caveat. Spend is _cost in combined_report and combined_report_ff, and cost in pacing_report; combined_report_ff renames Facebook to Meta, Microsoft to Bing and Twitter to X. Give the dataset, table and date range with every number.",
   "Hard rules: never guess ids, dataset names or field names. Dry-run every transformation before handing it off, and never execute one. Anything that changes something (connector accounts, syncs and kills, report templates, specs and runs, dataset context, brand kit) needs the user's explicit yes first. Never print credentials or connector config values beyond the account list. Never put a secret in aria_connector_command config; use request_credentials. Never hard-code report dates.",
-  "Guides: call get_guide(topic) before the work it covers: discover, bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. get_guide(\"index\", account_id) lists them all plus the client account's own guides; read those before working on that client.",
+  "Guides: call get_guide(topic) before the work it covers: discover, bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), undo (before reverting or restoring anything), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. get_guide(\"index\", account_id) lists them all plus the client account's own guides; read those before working on that client.",
   "An insufficient_scope error means this sign-in is read-only for that action: tell the user which permission is needed and that they can reconnect Growth Nirvana and tick it on the consent screen. Each source's setup steps, settings, tables and columns: https://docs.growthnirvana.com (https://docs.growthnirvana.com/api/connectors/<slug>.json for one source as JSON).",
 ].join(" ");
 
@@ -351,6 +314,7 @@ async function doRequest(method, path, params, body, accountId) {
   if (method === "GET") return railsGet(common);
   if (method === "POST") return railsPost(common);
   if (method === "PUT") return railsPut(common);
+  if (method === "DELETE") return railsRequest({ ...common, method: "DELETE" });
   return railsPatch(common);
 }
 
@@ -370,6 +334,29 @@ function registerTool(server, config, name, meta, handler) {
       return toToolError(error);
     }
   });
+}
+
+// Registers tools declared as specs in their own modules (connection-tools.js): account_id is
+// added to each input, and request(args, accountId) names the GN route.
+export function registerSpecTools(server, config, specs) {
+  for (const spec of specs) {
+    registerTool(
+      server,
+      config,
+      spec.name,
+      {
+        title: spec.title,
+        description: spec.description,
+        inputSchema: accountOptional.extend(spec.input),
+        annotations: spec.annotations,
+      },
+      async (args, request) => {
+        const accountId = normalizeAccountId(args.account_id);
+        const send = (route) => request(route.method, route.path, route.params ?? {}, route.body, accountId);
+        return spec.run ? spec.run(args, accountId, send) : send(spec.request(args, accountId));
+      },
+    );
+  }
 }
 
 function withDefaultMaxBytes(args) {
@@ -491,7 +478,7 @@ export function createServer(config) {
     {
       title: "Get Guide",
       description:
-        "How to do a kind of Growth Nirvana work well: the steps, rules and SQL or API examples. Call it before the work: discover (find a dataset), bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. topic \"index\" lists every topic; with account_id it also lists that client account's own guides (for example its connector map or report definitions), which get_guide serves only with that account_id.",
+        "How to do a kind of Growth Nirvana work well: the steps, rules and SQL or API examples. Call it before the work: discover (find a dataset), bundle_query (SQL), dataset_export, transform_authoring (before writing a model), report_builder and report_workflow (before a report), connections (before connecting or changing connectors), undo (before reverting or restoring anything), platform_requests (before live API calls), meta_creatives, fivetran_to_hotglue, scd_to_merge. topic \"index\" lists every topic; with account_id it also lists that client account's own guides (for example its connector map or report definitions), which get_guide serves only with that account_id.",
       inputSchema: z.object({
         topic: z.string().min(1).describe('A topic from get_guide("index"), for example discover, bundle_query, meta_creatives.'),
         account_id: accountField.optional(),
@@ -1023,6 +1010,11 @@ export function createServer(config) {
   );
 
 
+  registerSpecTools(server, config, CONNECTION_TOOLS);
+  registerSpecTools(server, config, PACKAGE_TOOLS);
+  registerSpecTools(server, config, TRANSFORMATION_TOOLS);
+  registerSpecTools(server, config, RESTORE_TOOLS);
+
   registerTool(
     server,
     config,
@@ -1214,9 +1206,10 @@ export function createServer(config) {
     {
       title: "List Datasets",
       annotations: readAnnotations,
-      description: "GET /accounts/:account_id/datasets. Scope: read:datasets.",
+      description: "GET /accounts/:account_id/datasets. deleted: true lists deleted datasets (restore_dataset brings one back). Scope: read:datasets.",
       inputSchema: accountOptional.extend({
         ...pagingFields,
+        deleted: z.boolean().optional(),
         type: z.string().optional(),
         enabled: z.union([z.boolean(), z.string()]).optional(),
         include: datasetInclude,
@@ -1234,6 +1227,7 @@ export function createServer(config) {
           type: args.type,
           enabled: args.enabled,
           include: args.include,
+          deleted: args.deleted ? "true" : undefined,
         },
         undefined,
         accountId,
@@ -1599,11 +1593,12 @@ export function createServer(config) {
     {
       title: "List Dataset Transformation Models",
       annotations: readAnnotations,
-      description: "GET /accounts/:account_id/datasets/:dataset_id/transformation_models. Scope: read:transformation_models.",
+      description: "GET /accounts/:account_id/datasets/:dataset_id/transformation_models. deleted: true lists the deleted models that can still be restored (until purge_at). Scope: read:transformation_models.",
       inputSchema: accountOptional.extend({
         dataset_id: z.union([z.string(), z.number()]),
         ...pagingFields,
         folder_id: z.union([z.string(), z.number()]).optional(),
+        deleted: z.boolean().optional(),
       }),
     },
     async (args, request) => {
@@ -1616,6 +1611,7 @@ export function createServer(config) {
           per_page: args.per_page,
           updated_since: args.updated_since,
           folder_id: args.folder_id,
+          deleted: args.deleted ? "true" : undefined,
         },
         undefined,
         accountId,
@@ -2244,10 +2240,11 @@ export function createServer(config) {
     "list_report_specs",
     {
       title: "List Report Specs",
-      description: "GET /accounts/:account_id/report_specs. Scope: read:report_specs.",
+      description: "GET /accounts/:account_id/report_specs. deleted: true lists deleted specs (restore_report_spec brings one back). Scope: read:report_specs.",
       inputSchema: accountOptional.extend({
         dataset_id: idField.optional(),
         resolved: z.boolean().optional(),
+        deleted: z.boolean().optional(),
         page: z.number().int().positive().optional(),
         per_page: z.number().int().positive().optional(),
       }),
@@ -2261,6 +2258,7 @@ export function createServer(config) {
         {
           dataset_id: args.dataset_id,
           resolved: args.resolved,
+          deleted: args.deleted ? "true" : undefined,
           page: args.page,
           per_page: args.per_page,
         },

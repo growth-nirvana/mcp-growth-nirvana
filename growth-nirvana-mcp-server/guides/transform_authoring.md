@@ -1,6 +1,6 @@
 ---
 title: Write and validate transformation SQL
-description: Draft or edit a dataset's transformation models (combined_report variants, new marts) and validate them with a dry run before handing them off.
+description: Draft or edit a dataset's transformation models (combined_report variants, new marts), validate them with a dry run, save them, undo model changes and change package versions.
 ---
 
 # Write and validate transformation SQL
@@ -53,9 +53,20 @@ get_dry_run(account_id, dry_run_id)    -> success | failed with error_message
 
 Use `run_with_liquid: true` when the SQL has Liquid (`{{ }}`, `{% %}`). On failure read `error_message`, fix and dry-run again. If it passes but the logic looks off, run a small diagnostic query on the affected columns.
 
-## 5. Hand off
+## 5. Hand off or save
 
-Give the user: the dataset and model slug, what changed and why (a short SQL diff), the `dry_run_id` and its status, any assumptions, and the line **"Ready for upload. Do not execute directly."**
+Give the user: the dataset and model slug, what changed and why (a short SQL diff), the `dry_run_id` and its status, and any assumptions. Save it only with their explicit yes: `update_transformation_model(dataset_id, transformation_model_id, query, ...)` or `create_transformation_model(dataset_id, name, query, ...)` (scope `write:transformation_models`). Otherwise end with **"Ready for upload. Do not execute directly."**
+
+## Undo a model change
+
+- Every update is a version: `list_transformation_model_versions(dataset_id, transformation_model_id, include_state?)` shows who changed what; `revert_transformation_model(..., version_id)` puts the SQL and settings back as they were right after that version (the revert is a new version).
+- `delete_transformation_model` stops the model building; it and its BigQuery table are kept 30 days. `list_dataset_transformation_models(dataset_id, deleted: true)` lists them; `restore_transformation_model` brings one back until its `purge_at`.
+
+## Packages (All Paid Pro and others)
+
+- `get_dataset_package(dataset_id)`: version, status, versions it can move to, the rollback target and the version history.
+- Before a change, `get_dataset_package_upgrade_plan(dataset_id, package_version_id)` (or `rollback: true`). Show the user the configuration conflicts and the package models edited in the dataset: the change overwrites those edits. Then, with their yes, `change_dataset_package_version` or `rollback_dataset_package_version`. `config_conflicts`: resolve them and resend the merged YAML as `configuration`.
+- Undo a change with `rollback_dataset_package_version`. `uninstall_dataset_package` stops the package models (tables kept 30 days); `restore_dataset_package` undoes it until then. Scope `run:packages`; changes need the manager role.
 
 ## Examples
 

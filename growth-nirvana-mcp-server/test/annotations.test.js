@@ -55,6 +55,14 @@ const DESTRUCTIVE_TOOLS = [
   "run_platform_request",
   "create_statement_execution",
   "run_connector_job",
+  "delete_connection",
+  "cancel_run",
+  "backfill_connection",
+  "change_dataset_package_version",
+  "rollback_dataset_package_version",
+  "uninstall_dataset_package",
+  "delete_transformation_model",
+  "delete_report_spec",
 ];
 
 test("tools that can delete, cancel, kill or overwrite are marked destructive", () => {
@@ -76,6 +84,29 @@ test("no tool that writes is marked read-only", () => {
     "create_report_template",
     "create_report_spec",
     "run_report_spec",
+    "create_connection",
+    "start_sign_in",
+    "set_connection_accounts",
+    "set_connection_streams",
+    "update_connection_settings",
+    "run_connection",
+    "backfill_connection",
+    "restore_connection",
+    "revert_connection",
+    "set_connection_schedule",
+    "set_run_after",
+    "pause_connection",
+    "resume_connection",
+    "restore_dataset_package",
+    "create_transformation_model",
+    "update_transformation_model",
+    "revert_transformation_model",
+    "restore_transformation_model",
+    "revert_report_spec",
+    "restore_report_spec",
+    "revert_dataset",
+    "restore_dataset",
+    "restore_account",
   ];
   const tools = buildServer()._registeredTools;
   for (const name of writes) {
@@ -95,6 +126,18 @@ test("read tools are read-only", () => {
     "create_query_execution",
     "create_dry_run",
     "get_brand_kit",
+    "list_connections",
+    "get_connection",
+    "list_connection_runs",
+    "list_connection_sources",
+    "get_connection_history",
+    "get_connection_schedule",
+    "get_dataset_package",
+    "get_dataset_package_upgrade_plan",
+    "list_transformation_model_versions",
+    "list_report_spec_versions",
+    "list_dataset_versions",
+    "list_account_versions",
   ]) {
     assert.equal(tools[name].annotations.readOnlyHint, true, `${name}: readOnlyHint`);
     assert.equal(tools[name].annotations.destructiveHint, false, `${name}: destructiveHint`);
