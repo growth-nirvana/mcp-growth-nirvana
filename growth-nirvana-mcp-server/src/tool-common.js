@@ -9,6 +9,10 @@ export const accountField = z
   .union([z.literal("self"), z.string().min(1), z.number()])
   .describe(ACCOUNT_ID_DESCRIPTION);
 export const accountOptional = z.object({ account_id: accountField.optional() });
+// For tools whose route is the account itself (/accounts/:id/...): a real id, never "self".
+export const explicitAccountId = z
+  .union([z.string().regex(/^\d+$/, "a numeric account id"), z.number().int().positive()])
+  .describe("The Growth Nirvana account id (from list_my_accounts or get_my_organization).");
 export const idField = z.union([z.string(), z.number()]);
 export const jsonObject = z.record(z.string(), z.any());
 

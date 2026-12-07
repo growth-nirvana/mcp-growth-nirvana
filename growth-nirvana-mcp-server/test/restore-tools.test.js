@@ -60,7 +60,8 @@ test("undo tools are registered with titles, scopes and annotation sets", () => 
     assert.ok(tools[name].description.length < 500, `${name}: description stays short`);
     assert.match(tools[name].description, /Scope: /, `${name} names its scope`);
   }
-  assert.match(tools.restore_account.description, /support only/);
+  assert.match(tools.restore_account.description, /30 days of archive_account/);
+  assert.match(tools.restore_account.description, /organization's owners and admins/);
   assert.match(tools.delete_report_spec.description, /cancelled/);
   assert.match(tools.delete_report_spec.description, /restore_report_spec/);
 });

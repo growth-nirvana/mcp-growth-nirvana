@@ -5,6 +5,7 @@
 import { z } from "zod";
 import {
   destructiveAnnotations,
+  explicitAccountId as accountId,
   readAnnotations,
   writeIdempotentAnnotations,
 } from "./tool-common.js";
@@ -15,9 +16,6 @@ const reportSpecId = z
   .describe("The report spec (from list_report_specs).");
 const datasetId = numericId("dataset_id").describe("The dataset (from list_datasets).");
 const versionId = numericId("version_id").describe("A revertable version's id from the versions list.");
-const accountId = z
-  .union([z.string().regex(/^\d+$/, "a numeric account id"), z.number().int().positive()])
-  .describe("The Growth Nirvana account id (from list_my_accounts).");
 const paging = {
   page: z.number().int().positive().optional(),
   per_page: z.number().int().positive().max(100).optional(),
@@ -103,7 +101,7 @@ export const RESTORE_TOOLS = [
     name: "restore_account",
     title: "Restore an account",
     description:
-      "Growth Nirvana support only: restore a deleted account with its members, connectors, datasets and the rest its delete soft-deleted. What the delete removed for good (API keys, tags, Aria connections, access groups, report runs) doesn't come back. Scope: write:accounts.",
+      "Restore an archived or deleted account with its members, connectors, datasets and the rest its delete soft-deleted. Within 30 days of archive_account: whoever archived it, its owners, and its organization's owners and admins; Growth Nirvana support any time. What a delete removed for good (API keys, tags, Aria connections, access groups, report runs) doesn't come back. Scope: write:accounts.",
     annotations: writeIdempotentAnnotations,
     input: { account_id: accountId },
     request: (args, aid) => ({ method: "POST", path: `/accounts/${aid}/restore`, body: {} }),
