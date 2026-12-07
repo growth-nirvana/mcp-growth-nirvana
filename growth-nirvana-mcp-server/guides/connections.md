@@ -63,4 +63,8 @@ After a new connection syncs, add reporting: All Paid Pro for ad platforms (get_
 - Hotglue: `run_connector_job(account_id, connector_id, ...)` (optional overrides for this run only: start/end dates, selected tables), `list_connector_jobs`, `kill_connector_job` (only with the user's yes). Scope `write:hotglue_connections`.
 - `hotglue_connector_command`: `get_schedule` / `set_schedule` (UTC cron), `trigger_sync`, `start_authorization` (TikTok, Microsoft Ads), Google Ads account scouting and approvals.
 
-After a sync, the dataset's models must run before new numbers show in reports. Check with a freshness query (get_guide("bundle_query")). A report missing data or a sync that keeps failing: get_guide("report_debugging").
+After a sync, the dataset's models must run before new numbers show in reports: `run_dataset(dataset_id)` (with the user's yes) builds them now; follow each returned run with `get_run` until it is succeeded, failed or skipped. Check with a freshness query (get_guide("bundle_query")).
+
+### Verify after a repoint
+
+After a dataset's models are pointed at a different connection (for example from Hotglue to Aria): `run_dataset(dataset_id)`, poll `get_run` for each run id until all are done (`failed`: read `failureReason`), then compare the key numbers (spend, clicks, conversions by day and channel) for the same dates before and after, and against the platform (get_guide("platform_requests")). Report any difference before calling it done. A report missing data or a sync that keeps failing: get_guide("report_debugging").

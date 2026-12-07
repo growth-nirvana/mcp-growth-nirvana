@@ -39,6 +39,7 @@ import { TRANSFORMATION_TOOLS } from "./transformation-tools.js";
 import { RESTORE_TOOLS } from "./restore-tools.js";
 import { ORGANIZATION_TOOLS } from "./organization-tools.js";
 import { MEMBER_TOOLS } from "./member-tools.js";
+import { RUN_TOOLS } from "./run-tools.js";
 import { registerPrompts } from "./prompts.js";
 
 export { normalizeAccountId };
@@ -172,7 +173,7 @@ export function toToolSuccess(body, { hint } = {}) {
   return sizedToolResult(payload, { hint });
 }
 
-export const SERVER_VERSION = "1.16.0";
+export const SERVER_VERSION = "1.17.0";
 const SERVER_INSTRUCTIONS = [
   "Growth Nirvana (GN) turns each client account's ad, analytics and CRM data into BigQuery datasets. Use these tools to find a client's data, query it, check it against the platforms' live APIs, connect sources, write SQL models and build reports.",
   "Accounts: one sign-in can cover several client accounts. Unless the user named the account, call list_my_accounts; if it returns more than one and the user hasn't said which, ask them; never guess. Pass that account's id as account_id on every call. Each result has an `account` {id, name}: say which client the data came from, and don't mix clients in one answer unless the user asked to compare them.",
@@ -1020,6 +1021,7 @@ export function createServer(config) {
   registerSpecTools(server, config, RESTORE_TOOLS);
   registerSpecTools(server, config, ORGANIZATION_TOOLS);
   registerSpecTools(server, config, MEMBER_TOOLS);
+  registerSpecTools(server, config, RUN_TOOLS);
 
   registerTool(
     server,
