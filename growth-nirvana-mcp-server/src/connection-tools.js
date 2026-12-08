@@ -195,13 +195,19 @@ export const CONNECTION_TOOLS = [
     name: "update_connection_settings",
     title: "Update connection settings",
     description:
-      "Change a connection's name, start date or settings. Only the config keys given change; null removes one. Never a login, password, token or key. Each change is a version revert_connection can undo. Scope: write:aria_connections.",
+      "Change a connection's name, start date or settings. Only the config keys given change; null removes one. Never a login, password, token or key. Each change is a version revert_connection can undo. GA4 custom reports (config.reports_list) take dimensionFilter / metricFilter; a report whose fields or filters change is pulled again. Scope: write:aria_connections.",
     annotations: writeIdempotentAnnotations,
     input: {
       connection_id: connectionId,
       name: z.string().min(1).optional(),
       start_date: dateField.optional(),
-      config: jsonObject.optional().describe("Settings keys to set (null removes one), from list_connection_sources' config_schema."),
+      config: jsonObject
+        .optional()
+        .describe(
+          "Settings keys to set (null removes one), from list_connection_sources' config_schema. " +
+            "GA4 reports_list (the whole list): [{name, dimensions, metrics, dimensionFilter?, metricFilter?}]; a filter is a GA4 FilterExpression in the API's JSON or the proto field names (andGroup or and_group, fieldName or field_name), " +
+            'e.g. only download events: {"dimensionFilter": {"filter": {"fieldName": "eventName", "stringFilter": {"matchType": "FULL_REGEXP", "value": ".*download.*"}}}}. get_guide("connections") has more.',
+        ),
     },
     request: (args, accountId) =>
       ariaCommand(accountId, "configure_connection", {
