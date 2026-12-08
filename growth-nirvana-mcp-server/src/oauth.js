@@ -36,6 +36,8 @@ export const MCP_SCOPES = [
   "read:aria_connections",
   "write:aria_connections",
   "write:aria_hotglue_sign_in_copy",
+  "read:usage",
+  "write:usage",
 ];
 
 export const PROTECTED_RESOURCE_METADATA_PREFIX = "/.well-known/oauth-protected-resource";

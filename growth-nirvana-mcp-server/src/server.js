@@ -42,6 +42,7 @@ import { ORGANIZATION_TOOLS } from "./organization-tools.js";
 import { MEMBER_TOOLS } from "./member-tools.js";
 import { RUN_TOOLS } from "./run-tools.js";
 import { HOTGLUE_TOOLS } from "./hotglue-tools.js";
+import { USAGE_TOOLS } from "./usage-tools.js";
 import { registerPrompts } from "./prompts.js";
 import { isClient, normalizeProfile, toolInProfile } from "./profiles.js";
 
@@ -196,7 +197,7 @@ export function serverInstructions(profile) {
   return [
   "Growth Nirvana (GN) turns each client account's ad, analytics and CRM data into BigQuery datasets. Use these tools to find a client's data, query it, check it against the platforms' live APIs, connect sources, write SQL models and build reports.",
   "Accounts: one sign-in can cover several client accounts. Unless the user named the account, call list_my_accounts; if it returns more than one and the user hasn't said which, ask them; never guess. Pass that account's id as account_id on every call. Each result has an `account` {id, name}: say which client the data came from, and don't mix clients in one answer unless the user asked to compare them.",
-  `Which tool: find data with search_dataset_contexts (or browse_dataset_contexts), then get_dataset_context(datasetId, includeSql: true). Numbers: create_query_execution, then poll get_query_execution until run_state is done. Live platform data, or checking a number against the source: run_platform_request with a connectorId from list_connectors / get_connector. Meta ad creatives as images you can see: get_ad_creative_media. Connect a source to BigQuery (Google Ads, Meta Ads, GA4, LinkedIn Ads, TikTok Ads, Microsoft Ads, Google Business Profile, HubSpot, Google Sheets, PostgreSQL): list_connection_sources, create_connection, then start_sign_in for a link to open or send on (also to sign an existing connection in again); client users can do this for their own account. Connections and syncs: list_connections, get_connection, run_connection, backfill_connection${client ? "" : HOTGLUE_TOOLS_HINT}. SQL models: create_dry_run / get_dry_run. Saved reports: list_report_templates, report specs, get_brand_kit.`,
+  `Which tool: find data with search_dataset_contexts (or browse_dataset_contexts), then get_dataset_context(datasetId, includeSql: true). Numbers: create_query_execution, then poll get_query_execution until run_state is done. Live platform data, or checking a number against the source: run_platform_request with a connectorId from list_connectors / get_connector. Meta ad creatives as images you can see: get_ad_creative_media. Connect a source to BigQuery (Google Ads, Meta Ads, GA4, LinkedIn Ads, TikTok Ads, Microsoft Ads, Google Business Profile, HubSpot, Google Sheets, PostgreSQL): list_connection_sources, create_connection, then start_sign_in for a link to open or send on (also to sign an existing connection in again); client users can do this for their own account. Connections and syncs: list_connections, get_connection, run_connection, backfill_connection${client ? "" : HOTGLUE_TOOLS_HINT}. SQL models: create_dry_run / get_dry_run. Which models and tables reports actually read (Looker Studio, Connected Sheets, people): get_usage_map, list_unused_models (status used,upstream = what must keep working), get_model_usage. Saved reports: list_report_templates, report specs, get_brand_kit.`,
   "Workflow: discover, then context, then query, then report. Always load get_dataset_context with includeSql: true before writing SQL; put meta.bqDataset in table names; read and apply every caveat. Spend is _cost in combined_report and combined_report_ff, and cost in pacing_report; combined_report_ff renames Facebook to Meta, Microsoft to Bing and Twitter to X. Give the dataset, table and date range with every number.",
   "Hard rules: never guess ids, dataset names or field names. Dry-run every transformation before handing it off, and never execute one. Anything that changes something (connector accounts, syncs and kills, report templates, specs and runs, dataset context, brand kit) needs the user's explicit yes first. Never print credentials or connector config values beyond the account list. Never put a secret in connection config; use start_sign_in (credential). Never hard-code report dates.",
   `Guides: call get_guide(topic) before the work it covers: ${guideMenu(profile).replace("discover (find a dataset)", "discover")}. get_guide(\"index\", account_id) lists them all plus the client account's own guides; read those before working on that client.`,
@@ -1054,6 +1055,7 @@ export function createServer(config) {
   registerSpecTools(server, config, MEMBER_TOOLS);
   registerSpecTools(server, config, RUN_TOOLS);
   registerSpecTools(server, config, HOTGLUE_TOOLS);
+  registerSpecTools(server, config, USAGE_TOOLS);
 
   registerTool(
     server,
