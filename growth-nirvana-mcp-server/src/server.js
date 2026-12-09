@@ -38,6 +38,7 @@ import { CONNECTION_TOOLS } from "./connection-tools.js";
 import { PACKAGE_TOOLS } from "./package-tools.js";
 import { TRANSFORMATION_TOOLS } from "./transformation-tools.js";
 import { RESTORE_TOOLS } from "./restore-tools.js";
+import { DIMENSION_TOOLS } from "./dimension-tools.js";
 import { ORGANIZATION_TOOLS } from "./organization-tools.js";
 import { MEMBER_TOOLS } from "./member-tools.js";
 import { RUN_TOOLS } from "./run-tools.js";
@@ -1051,6 +1052,7 @@ export function createServer(config) {
   registerSpecTools(server, config, PACKAGE_TOOLS);
   registerSpecTools(server, config, TRANSFORMATION_TOOLS);
   registerSpecTools(server, config, RESTORE_TOOLS);
+  registerSpecTools(server, config, DIMENSION_TOOLS);
   registerSpecTools(server, config, ORGANIZATION_TOOLS);
   registerSpecTools(server, config, MEMBER_TOOLS);
   registerSpecTools(server, config, RUN_TOOLS);

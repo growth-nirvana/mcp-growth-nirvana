@@ -43,6 +43,7 @@ CASE WHEN channel = 'Facebook' THEN 'Meta'
 ```
 
 - Reference other models with `{{ models.self.<slug> }}`; config variables with `{{ vars.<model>.<key> }}`, for example `WHERE channel IN ({{ vars.combined_report.channels | join: ',' }})`. Match the style the dataset's other models use (`compiledSql`, or the raw templates in a bundle).
+- **Labels shared across models** (a campaign name to its programme, a source to a channel group): use a custom dimension, `{{ dimensions.<name> }}(column)`, never a CASE copied into each model. `list_custom_dimensions` shows what exists. For a new one: `create_custom_dimension` with rules written against the column's real values (`preview_custom_dimension` labels a list of them), then `publish_custom_dimension` with the user's yes. A model can only call a published dimension; the dry run says so otherwise.
 - Read the current model's SQL in full before editing, and keep its channel renames and taxonomy logic unless the user asks to change them.
 
 ## 4. Dry run (never skip)
